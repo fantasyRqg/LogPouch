@@ -1,6 +1,7 @@
 plugins {
     id("com.android.library") version "8.5.0"
     kotlin("android") version "2.0.0"
+    id("maven-publish")
 }
 
 android {
@@ -9,6 +10,9 @@ android {
     defaultConfig {
         minSdk = 23
         consumerProguardFiles("consumer-rules.pro")
+    }
+    publishing {
+        singleVariant("release")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -35,4 +39,17 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.13")
     testImplementation("androidx.test:core:1.6.1")
+}
+
+afterEvaluate {
+    publishing {
+        publications {
+            create<MavenPublication>("release") {
+                from(components["release"])
+                groupId = "io.logpouch"
+                artifactId = "logpouch-android"
+                version = "0.1.0"
+            }
+        }
+    }
 }

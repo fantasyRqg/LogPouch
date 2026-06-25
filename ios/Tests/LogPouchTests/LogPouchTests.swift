@@ -64,3 +64,33 @@ final class FacadeTests: XCTestCase {
         LogPouch.shutdown()
     }
 }
+
+final class LoggerTests: XCTestCase {
+    func tempDir(_ name: String) -> String {
+        let d = NSTemporaryDirectory() + "lp_logger_\(name)_\(UUID().uuidString)"
+        try? FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true)
+        return d
+    }
+
+    func testCategoryLoggerWritesAndPrivacyInterpolationRedacts() throws {
+        let dir = tempDir("logger")
+        var cfg = LogPouchConfig.releaseDefault(directory: dir)
+        cfg.minimumLevel = .trace
+        cfg.redaction = .mobileSafe
+        LogPouch.configure(cfg)
+
+        let log = LogPouch.logger(category: "Checkout")
+        let email = "buyer@example.com"
+        log.info("user \(email, privacy: .private) checked out cart \(42, privacy: .public)")
+
+        let flushed = expectation(description: "flush")
+        Task { try await LogPouch.flush(); flushed.fulfill() }
+        wait(for: [flushed], timeout: 5)
+
+        let contents = try String(contentsOfFile: dir + "/logpouch-active.jsonl", encoding: .utf8)
+        XCTAssertTrue(contents.contains("Checkout"), "category present")
+        XCTAssertFalse(contents.contains("buyer@example.com"), "private interpolation redacted")
+        XCTAssertTrue(contents.contains("42"), "public interpolation preserved")
+        LogPouch.shutdown()
+    }
+}

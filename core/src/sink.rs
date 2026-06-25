@@ -137,12 +137,39 @@ impl Sink for FileSink {
         let day = utc_days_from_millis(ev.ts_millis);
         let off = journal::read_write_offset(&self.mmap) as usize;
         let need = bytes.len() + journal::RECORD_OVERHEAD;
-        if off + need > self.cfg.journal_size_bytes - journal::HEADER_SIZE {
+        let region = self.cfg.journal_size_bytes - journal::HEADER_SIZE;
+        if off + need > region {
             self.flush()?;
         }
+        // Guard against a single record larger than the whole journal region:
+        // appending it would write past the region slice and panic, which would
+        // crash the host app (violates FR-THR-3). Truncate to fit, mirroring the
+        // cm-logger reference `[TRUNCATED]` behavior.
+        const TRUNCATED_MARKER: &[u8] = b"[TRUNCATED]";
+        let max_payload = region.saturating_sub(journal::RECORD_OVERHEAD);
+        let truncated: Vec<u8>;
+        let payload: &[u8] = if bytes.len() > max_payload {
+            if max_payload <= TRUNCATED_MARKER.len() {
+                // Cannot fit even the marker: drop this record rather than panic.
+                return Ok(());
+            }
+            let keep = max_payload - TRUNCATED_MARKER.len();
+            // Walk back to a UTF-8 char boundary so we never split a multibyte char.
+            let mut cut = keep.min(line.len());
+            while cut > 0 && !line.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            let mut buf = Vec::with_capacity(cut + TRUNCATED_MARKER.len());
+            buf.extend_from_slice(&line.as_bytes()[..cut]);
+            buf.extend_from_slice(TRUNCATED_MARKER);
+            truncated = buf;
+            &truncated
+        } else {
+            bytes
+        };
         let off = journal::read_write_offset(&self.mmap) as usize;
         let written =
-            journal::append_record(&mut self.mmap[journal::HEADER_SIZE..], off, day, bytes);
+            journal::append_record(&mut self.mmap[journal::HEADER_SIZE..], off, day, payload);
         journal::set_write_offset(&mut self.mmap, (off + written) as u64);
         if ev.level >= Level::Error {
             self.flush()?;
@@ -242,6 +269,31 @@ mod tests {
         let active = fs::read_to_string(dir.join("logpouch-active.jsonl")).unwrap();
         assert!(active.contains("\"message\":\"hello\""));
         assert!(active.ends_with('\n'));
+    }
+
+    #[test]
+    fn oversize_record_is_truncated_not_panicked() {
+        let mut c = cfg("oversize");
+        c.journal_size_bytes = 128; // tiny; validate() requires > 64
+        c.minimum_level = Level::Trace;
+        c.compression_enabled = false;
+        let dir = c.log_directory.clone();
+        let mut s = FileSink::new(c).unwrap();
+        let long = "x".repeat(500);
+        s.write(&LogEvent::new(
+            1_776_297_600_000,
+            Level::Info,
+            "T",
+            &long,
+            "S",
+        ))
+        .unwrap();
+        s.flush().unwrap();
+        let content = fs::read_to_string(dir.join("logpouch-active.jsonl")).unwrap();
+        assert!(
+            content.contains("[TRUNCATED]"),
+            "expected truncated marker, got: {content}"
+        );
     }
 
     #[test]

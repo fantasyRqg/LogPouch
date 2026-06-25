@@ -8,6 +8,7 @@
 //! LogPouch core engine. Pure Rust, no FFI/platform dependencies.
 
 pub mod error;
+pub mod event;
 pub mod level;
 pub mod time_util;
 pub mod value;

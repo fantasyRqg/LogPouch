@@ -15,6 +15,7 @@ pub mod journal;
 pub mod level;
 pub mod naming;
 pub mod redaction;
+pub mod retention;
 pub mod rotation;
 pub mod time_util;
 pub mod value;

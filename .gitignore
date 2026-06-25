@@ -6,3 +6,4 @@ Cargo.lock
 /bindings
 /ios/Binary
 /build
+/android/src/main/jniLibs

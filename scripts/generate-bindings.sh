@@ -7,6 +7,7 @@ cargo build -p logpouch-ffi --release
 
 LIB="target/release/liblogpouch_ffi.dylib"
 [ -f "$LIB" ] || LIB="target/release/liblogpouch_ffi.so"
+[ -f "$LIB" ] || { echo "native lib not found: $LIB" >&2; exit 1; }
 
 mkdir -p bindings/swift bindings/kotlin
 

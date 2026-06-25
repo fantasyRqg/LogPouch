@@ -136,7 +136,7 @@ mod tests {
 
     #[test]
     fn configure_log_flush_status_shutdown() {
-        let dir = std::env::temp_dir().join(format!("lp_ffi_engine_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("lp_ffi_engine_configure_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
 

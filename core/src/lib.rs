@@ -13,6 +13,7 @@ pub mod event;
 pub mod formatter;
 pub mod journal;
 pub mod level;
+pub mod naming;
 pub mod redaction;
 pub mod time_util;
 pub mod value;

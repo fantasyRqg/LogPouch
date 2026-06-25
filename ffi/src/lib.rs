@@ -4,6 +4,8 @@
 
 uniffi::setup_scaffolding!();
 
+mod error;
+
 #[cfg(test)]
 mod smoke {
     #[test]

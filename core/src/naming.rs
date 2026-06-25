@@ -49,6 +49,17 @@ pub fn parse_ts_millis_from_name(name: &str) -> Option<u64> {
     Some(days * 86_400_000 + (h * 3600 + mi * 60 + s) * 1000)
 }
 
+/// Parse the trailing `-NNN` rotation sequence from a rotated log name.
+/// e.g. "logpouch-2026-04-16T00-00-00-007.jsonl" -> Some(7),
+/// "logpouch-2026-04-16T00-00-00-007.jsonl.gz" -> Some(7).
+pub fn parse_seq_from_name(name: &str) -> Option<u32> {
+    // strip ".gz" then the file extension, leaving the base.
+    let base = name.strip_suffix(".gz").unwrap_or(name);
+    let base = base.rsplit_once('.').map(|(b, _ext)| b).unwrap_or(base);
+    let seq = base.rsplit_once('-').map(|(_, s)| s)?;
+    seq.parse().ok()
+}
+
 fn days_from_civil(y: i64, m: u32, d: u32) -> Option<u64> {
     let y = if m <= 2 { y - 1 } else { y };
     let era = if y >= 0 { y } else { y - 399 } / 400;
@@ -87,6 +98,16 @@ mod tests {
     fn gz_suffix_applied() {
         let g = rotated_name("logpouch", 1_776_297_600_000, 1, "jsonl", true);
         assert!(g.ends_with(".jsonl.gz"));
+    }
+
+    #[test]
+    fn parse_seq_from_name_works() {
+        let n = rotated_name("logpouch", 1_776_297_600_000, 7, "jsonl", false);
+        assert_eq!(parse_seq_from_name(&n), Some(7));
+        let g = rotated_name("logpouch", 1_776_297_600_000, 42, "jsonl", true);
+        assert_eq!(parse_seq_from_name(&g), Some(42));
+        assert_eq!(parse_seq_from_name("logpouch-active.jsonl"), None);
+        assert_eq!(parse_seq_from_name("garbage"), None);
     }
 
     #[test]

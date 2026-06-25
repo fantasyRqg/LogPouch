@@ -19,7 +19,7 @@ pub trait Sink: Send {
 }
 
 use crate::formatter::{Formatter, JsonlFormatter, TextFormatter};
-use crate::naming::{active_name, rotated_name};
+use crate::naming::{self, active_name, rotated_name};
 use crate::time_util::utc_days_from_millis;
 use crate::{journal, retention, rotation};
 use memmap2::MmapMut;
@@ -58,6 +58,21 @@ impl FileSink {
         if !journal::validate_header(&mmap) {
             journal::write_header(&mut mmap);
         }
+        // Seed the rotation sequence from existing rotated files on disk so a
+        // same-second rotation after a restart does not overwrite a prior file
+        // (silent log loss). seq = max existing seq + 1, or 1 if none.
+        let mut max_seq = 0u32;
+        if let Ok(rd) = fs::read_dir(&cfg.log_directory) {
+            for e in rd.flatten() {
+                let name = e.file_name().to_string_lossy().to_string();
+                if naming::is_rotated_log(&name, &cfg.file_name_prefix, &cfg.file_extension) {
+                    if let Some(s) = naming::parse_seq_from_name(&name) {
+                        max_seq = max_seq.max(s);
+                    }
+                }
+            }
+        }
+        let seq = max_seq.saturating_add(1);
         // Recover any unflushed journal records into the active file (crash recovery).
         let wo = journal::read_write_offset(&mmap);
         let mut sink = FileSink {
@@ -65,7 +80,7 @@ impl FileSink {
             active_path,
             active_size,
             mmap,
-            seq: 1,
+            seq,
         };
         if wo > 0 {
             let recs = journal::recover_records(&sink.mmap[journal::HEADER_SIZE..], wo);
@@ -293,6 +308,70 @@ mod tests {
         assert!(
             content.contains("[TRUNCATED]"),
             "expected truncated marker, got: {content}"
+        );
+    }
+
+    fn rotated_names(dir: &std::path::Path) -> Vec<String> {
+        let mut v: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|n| crate::naming::is_rotated_log(n, "logpouch", "jsonl"))
+            .collect();
+        v.sort();
+        v
+    }
+
+    // Write `n` uniquely-tagged records (each large enough that the next write
+    // trips `should_rotate`), flushing after each, then drain the trailing
+    // active leftover into a final rotation so every record lands in a rotated
+    // file. Each rotated file therefore holds unique content.
+    fn rotate_unique(s: &mut FileSink, ts: u64, tag: &str, n: usize) {
+        for i in 0..=n {
+            let msg = format!("{tag}-record-{i:04}-padding-xxxxxxxxxxxx");
+            s.write(&LogEvent::new(ts, Level::Info, "T", &msg, "S")).unwrap();
+            s.flush().unwrap();
+        }
+    }
+
+    #[test]
+    fn seq_survives_restart_no_collision() {
+        let mut c = cfg("seqrestart");
+        c.max_file_size_bytes = 100; // tiny -> a rendered line (>100B) trips rotation
+        c.compression_enabled = false;
+        let dir = c.log_directory.clone();
+        let ts = 1_776_297_600_000u64; // FIXED timestamp -> same-second rotated name
+
+        // First session: produce several uniquely-tagged rotated files.
+        {
+            let mut s = FileSink::new(c.clone()).unwrap();
+            rotate_unique(&mut s, ts, "sessionONE", 3);
+        }
+        let after_first = rotated_names(&dir);
+        assert!(after_first.len() >= 2, "first session should rotate at least twice: {after_first:?}");
+        // Capture content of each first-session rotated file to detect overwrite.
+        let first_contents: Vec<(String, Vec<u8>)> = after_first
+            .iter()
+            .map(|n| (n.clone(), fs::read(dir.join(n)).unwrap()))
+            .collect();
+
+        // Restart: NEW sink on same dir, produce more rotations with the SAME ts.
+        // With a hardcoded seq=1 the same-second names would be re-used,
+        // silently overwriting the first session's rotated files.
+        {
+            let mut s = FileSink::new(c).unwrap();
+            rotate_unique(&mut s, ts, "sessionTWO", 3);
+        }
+        // Every first-session rotated file must still exist with identical bytes.
+        for (name, bytes) in &first_contents {
+            assert!(dir.join(name).exists(), "rotated file {name} disappeared on restart");
+            let now = fs::read(dir.join(name)).unwrap();
+            assert_eq!(&now, bytes, "rotated file {name} was overwritten on restart");
+        }
+        let after_second = rotated_names(&dir);
+        assert!(
+            after_second.len() > after_first.len(),
+            "restart should add new rotated file(s): before {after_first:?}, after {after_second:?}"
         );
     }
 

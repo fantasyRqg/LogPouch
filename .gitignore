@@ -9,3 +9,9 @@ Cargo.lock
 /android/src/main/jniLibs
 .build/
 .swiftpm/
+
+# Android / Gradle
+/.gradle
+/android/build
+/android/.gradle
+local.properties

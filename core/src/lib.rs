@@ -8,6 +8,7 @@
 //! LogPouch core engine. Pure Rust, no FFI/platform dependencies.
 
 pub mod level;
+pub mod value;
 
 #[cfg(test)]
 mod smoke {

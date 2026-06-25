@@ -281,7 +281,7 @@ impl FfiStatus {
     pub fn from_core(s: Status) -> Self {
         FfiStatus {
             enabled: s.enabled,
-            queue_depth: s.queue_depth as u32,
+            queue_depth: u32::try_from(s.queue_depth).unwrap_or(u32::MAX),
             dropped_log_count: s.dropped_log_count,
             last_error: s.last_error,
         }

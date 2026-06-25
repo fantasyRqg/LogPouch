@@ -152,7 +152,7 @@ impl Writer {
 
     /// Enqueue an event. Non-blocking unless [`OverflowPolicy::Block`].
     pub fn log(&self, ev: LogEvent) {
-        let min = level_from_u8(self.min_level.load(Ordering::Relaxed));
+        let min = Level::from_u8(self.min_level.load(Ordering::Relaxed)).unwrap_or(Level::Info);
         if !ev.level.enabled(min) {
             return;
         }
@@ -203,19 +203,6 @@ impl Writer {
             dropped_log_count: self.dropped.load(Ordering::Relaxed),
             last_error,
         }
-    }
-}
-
-fn level_from_u8(v: u8) -> Level {
-    match v {
-        0 => Level::Trace,
-        1 => Level::Debug,
-        2 => Level::Info,
-        3 => Level::Notice,
-        4 => Level::Warning,
-        5 => Level::Error,
-        6 => Level::Critical,
-        _ => Level::Fault,
     }
 }
 

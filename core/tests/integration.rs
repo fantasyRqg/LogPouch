@@ -43,3 +43,50 @@ fn end_to_end_log_flush_and_bundle() {
 
     engine.shutdown().unwrap();
 }
+
+#[test]
+fn delete_all_logs_removes_files() {
+    let c = cfg("control");
+    let dir = c.log_directory.clone();
+    let engine = Engine::configure(c, None).unwrap();
+    engine.log(LogEvent::new(0, Level::Info, "T", "before", "S"));
+    engine.flush().unwrap();
+    let active_path = dir.join("logpouch-active.jsonl");
+    assert!(active_path.exists());
+    let active = std::fs::read_to_string(&active_path).unwrap();
+    assert!(active.contains("before"), "logged message present in active file");
+
+    engine.delete_all_logs().unwrap();
+    assert!(!active_path.exists(), "active log file removed after delete_all_logs");
+    engine.shutdown().unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn delete_all_logs_reports_failure() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let c = cfg("delfail");
+    let dir = c.log_directory.clone();
+    let engine = Engine::configure(c, None).unwrap();
+    engine.log(LogEvent::new(0, Level::Info, "T", "before", "S"));
+    engine.flush().unwrap();
+    assert!(dir.join("logpouch-active.jsonl").exists());
+
+    // Make the directory read-only (no write/execute removal of entries) so
+    // `remove_file` fails with a hard, non-NotFound error.
+    let mut perms = fs::metadata(&dir).unwrap().permissions();
+    perms.set_mode(0o500);
+    fs::set_permissions(&dir, perms).unwrap();
+
+    let result = engine.delete_all_logs();
+
+    // Restore permissions so the dir can be cleaned up.
+    let mut perms = fs::metadata(&dir).unwrap().permissions();
+    perms.set_mode(0o700);
+    fs::set_permissions(&dir, perms).unwrap();
+
+    assert!(result.is_err(), "deletion failure must be reported, not swallowed");
+    engine.shutdown().unwrap();
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -2,3 +2,8 @@
 **/target
 Cargo.lock
 .superpowers/
+
+/bindings
+/ios/Binary
+/build
+/android/src/main/jniLibs

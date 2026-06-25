@@ -83,6 +83,42 @@ impl Engine {
     pub fn status(&self) -> Status {
         self.writer.as_ref().map(|w| w.status()).unwrap_or_default()
     }
+
+    /// Raise or lower the runtime minimum level gate (FR-CTL-1).
+    pub fn set_minimum_level(&self, level: crate::level::Level) {
+        if let Some(w) = &self.writer {
+            w.set_minimum_level(level);
+        }
+    }
+
+    /// Flush, then delete all on-disk log files (active + rotated) for this
+    /// engine's directory (FR-CTL-1).
+    pub fn delete_all_logs(&self) -> Result<(), LogPouchError> {
+        self.flush()?;
+        let active = crate::naming::active_name(&self.file_name_prefix, &self.file_extension);
+        // Attempt every removal even if one fails, but remember the first hard
+        // error (ignoring `NotFound`) and surface it so a privacy caller learns
+        // if any log file could not be deleted (finding E).
+        let mut first_err: Option<LogPouchError> = None;
+        for entry in std::fs::read_dir(&self.log_dir)? {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().to_string();
+            let is_active = name == active;
+            let is_rotated =
+                crate::naming::is_rotated_log(&name, &self.file_name_prefix, &self.file_extension);
+            if is_active || is_rotated {
+                if let Err(e) = std::fs::remove_file(entry.path()) {
+                    if e.kind() != std::io::ErrorKind::NotFound && first_err.is_none() {
+                        first_err = Some(LogPouchError::Io(e));
+                    }
+                }
+            }
+        }
+        match first_err {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
+    }
     pub fn create_support_bundle(
         &self,
         out_dir: &Path,

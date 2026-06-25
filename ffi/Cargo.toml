@@ -1,0 +1,18 @@
+[package]
+name = "logpouch-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "logpouch_ffi"
+crate-type = ["cdylib", "staticlib", "lib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "uniffi-bindgen.rs"
+
+[dependencies]
+logpouch-core = { path = "../core" }
+thiserror = "2"
+uniffi = { version = "0.31", features = ["cli"] }

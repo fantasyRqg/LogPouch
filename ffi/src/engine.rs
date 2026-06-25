@@ -26,11 +26,19 @@ pub fn configure(cfg: FfiConfig, console: Option<Box<dyn ConsoleSink>>) -> Resul
     let core_cfg = cfg.to_core();
     let cb = into_core_callback(console);
     let engine = Engine::configure(core_cfg, cb)?;
-    let mut guard = lock();
-    if let Some(old) = guard.take() {
+    // Swap the engine under the lock, but shut the old one down only AFTER
+    // releasing the guard: `shutdown()` joins the writer thread, which can
+    // block, and we must not stall concurrent `log_event`/`status`/`flush`
+    // callers waiting on the same global lock (finding D).
+    let old = {
+        let mut guard = lock();
+        let old = guard.take();
+        *guard = Some(engine);
+        old
+    };
+    if let Some(old) = old {
         let _ = old.shutdown(); // replace existing engine cleanly
     }
-    *guard = Some(engine);
     Ok(())
 }
 

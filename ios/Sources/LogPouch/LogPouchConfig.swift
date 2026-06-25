@@ -13,13 +13,17 @@ public struct LogPouchConfig {
     public var queueSize: UInt32
     public var journalSizeBytes: UInt32
     public var redaction: Redaction
+    public var appVersion: String
+    public var appBuild: String
 
     public init(minimumLevel: LogLevel, logDirectory: String,
                 maxFileSizeBytes: UInt64 = 2 * 1024 * 1024, maxFiles: UInt32 = 10,
                 maxTotalSizeBytes: UInt64 = 20 * 1024 * 1024, maxFileAgeSecs: UInt64 = 7 * 24 * 3600,
                 compressionEnabled: Bool = true, mirrorToOSLog: Bool = false,
                 flushIntervalMs: UInt64 = 1000, queueSize: UInt32 = 4096,
-                journalSizeBytes: UInt32 = 512 * 1024, redaction: Redaction = .mobileSafe) {
+                journalSizeBytes: UInt32 = 512 * 1024, redaction: Redaction = .mobileSafe,
+                appVersion: String = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0",
+                appBuild: String = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "0") {
         self.minimumLevel = minimumLevel
         self.logDirectory = logDirectory
         self.maxFileSizeBytes = maxFileSizeBytes
@@ -32,6 +36,8 @@ public struct LogPouchConfig {
         self.queueSize = queueSize
         self.journalSizeBytes = journalSizeBytes
         self.redaction = redaction
+        self.appVersion = appVersion
+        self.appBuild = appBuild
     }
 
     /// Default app-private log directory: Library/Application Support/LogPouch
@@ -52,6 +58,7 @@ public struct LogPouchConfig {
     func toFfi() -> FfiConfig {
         FfiConfig(
             minimumLevel: minimumLevel.toFfi(), logDirectory: logDirectory, platform: "ios",
+            appVersion: appVersion, appBuild: appBuild,
             fileNamePrefix: "logpouch", fileExtension: "jsonl", format: .jsonl,
             maxFileSizeBytes: maxFileSizeBytes, maxFiles: maxFiles, maxTotalSizeBytes: maxTotalSizeBytes,
             maxFileAgeSecs: maxFileAgeSecs, compressionEnabled: compressionEnabled,

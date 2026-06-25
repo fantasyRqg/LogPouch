@@ -128,6 +128,8 @@ impl FileSink {
         retention::enforce_retention(
             &self.cfg.log_directory,
             &active_name(&self.cfg.file_name_prefix, &self.cfg.file_extension),
+            &self.cfg.file_name_prefix,
+            &self.cfg.file_extension,
             self.cfg.max_files,
             self.cfg.max_total_size_bytes,
             self.cfg.max_file_age_secs,

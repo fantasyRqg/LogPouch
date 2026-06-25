@@ -95,6 +95,13 @@ impl Config {
         if self.journal_size_bytes <= 64 {
             return Err(LogPouchError::Config("journal_size_bytes too small".into()));
         }
+        if self.file_name_prefix.contains('-') {
+            // The rotated-name timestamp parser splits on the first '-', so a
+            // hyphen in the prefix would corrupt timestamp/sequence parsing.
+            return Err(LogPouchError::Config(
+                "file_name_prefix must not contain '-'".into(),
+            ));
+        }
         Ok(())
     }
 }
@@ -135,5 +142,15 @@ mod tests {
         let mut c = Config::release_default(dir());
         c.max_file_size_bytes = 0;
         assert!(c.validate().is_err());
+    }
+
+    #[test]
+    fn validate_rejects_prefix_with_hyphen() {
+        let mut c = Config::release_default(dir());
+        c.file_name_prefix = "my-app".into();
+        assert!(
+            matches!(c.validate(), Err(LogPouchError::Config(_))),
+            "prefix containing '-' must be rejected"
+        );
     }
 }

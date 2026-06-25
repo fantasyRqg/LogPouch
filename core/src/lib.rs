@@ -35,6 +35,8 @@ use std::path::{Path, PathBuf};
 pub struct Engine {
     writer: Option<Writer>,
     log_dir: PathBuf,
+    file_name_prefix: String,
+    file_extension: String,
 }
 
 impl Engine {
@@ -44,6 +46,8 @@ impl Engine {
     ) -> Result<Engine, LogPouchError> {
         cfg.validate()?;
         let log_dir = cfg.log_directory.clone();
+        let file_name_prefix = cfg.file_name_prefix.clone();
+        let file_extension = cfg.file_extension.clone();
         let mut sinks: Vec<Box<dyn Sink>> = vec![Box::new(FileSink::new(cfg.clone())?)];
         if cfg.mirror_to_native_console {
             if let Some(cb) = console {
@@ -54,6 +58,8 @@ impl Engine {
         Ok(Engine {
             writer: Some(writer),
             log_dir,
+            file_name_prefix,
+            file_extension,
         })
     }
 
@@ -82,7 +88,15 @@ impl Engine {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis() as u64)
             .unwrap_or(0);
-        crate::bundle::create_bundle(&self.log_dir, out_dir, opts, meta, now)
+        crate::bundle::create_bundle(
+            &self.log_dir,
+            out_dir,
+            &self.file_name_prefix,
+            &self.file_extension,
+            opts,
+            meta,
+            now,
+        )
     }
     pub fn shutdown(mut self) -> Result<(), LogPouchError> {
         if let Some(w) = self.writer.take() {

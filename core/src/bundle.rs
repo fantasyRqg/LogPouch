@@ -47,8 +47,9 @@ fn sha256_hex(bytes: &[u8]) -> String {
     format!("{:x}", h.finalize())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn create_bundle(
-    log_dir: &Path, out_dir: &Path, _opts: BundleOptions, meta: BundleMetadata, now_ms: u64,
+    log_dir: &Path, out_dir: &Path, prefix: &str, ext: &str, _opts: BundleOptions, meta: BundleMetadata, now_ms: u64,
 ) -> Result<PathBuf, LogPouchError> {
     fs::create_dir_all(out_dir)?;
     let stamp = format_iso8601_millis(now_ms).replace([':', '.'], "-");
@@ -60,15 +61,20 @@ pub fn create_bundle(
     let mut files_meta: Vec<FileEntry> = Vec::new();
 
     // collect log files (copy active, include rotated)
+    let active = crate::naming::active_name(prefix, ext);
     for entry in fs::read_dir(log_dir)? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().to_string();
-        let is_active = name == "logpouch-active.jsonl";
-        let is_rotated = name.starts_with("logpouch-2") && (name.ends_with(".jsonl") || name.ends_with(".jsonl.gz"));
+        let is_active = name == active;
+        let is_rotated = crate::naming::is_rotated_log(&name, prefix, ext);
         if !is_active && !is_rotated { continue; }
         let mut data = Vec::new();
         fs::File::open(entry.path())?.read_to_end(&mut data)?;
-        let arc_name = if is_active { "logs/logpouch-active-copy.jsonl".to_string() } else { format!("logs/{name}") };
+        let arc_name = if is_active {
+            format!("logs/{prefix}-active-copy.{ext}")
+        } else {
+            format!("logs/{name}")
+        };
         zip.start_file(&arc_name, opts).map_err(|e| LogPouchError::BundleFailed(e.to_string()))?;
         zip.write_all(&data)?;
         files_meta.push(FileEntry { path: arc_name, sha256: sha256_hex(&data) });
@@ -115,7 +121,7 @@ mod tests {
             app_bundle_id: "com.example".into(), app_version: "1.2.0".into(), app_build: "120".into(),
         };
         let opts = BundleOptions { include_device_info: false, include_session_info: false, compress: true };
-        let zip_path = create_bundle(&dir, &out, opts, meta, 1_776_297_600_000).unwrap();
+        let zip_path = create_bundle(&dir, &out, "logpouch", "jsonl", opts, meta, 1_776_297_600_000).unwrap();
 
         assert!(zip_path.exists());
         assert!(zip_path.to_string_lossy().ends_with(".zip"));
@@ -128,5 +134,28 @@ mod tests {
         let names: Vec<String> = (0..zip.len()).map(|i| zip.by_index(i).unwrap().name().to_string()).collect();
         assert!(names.iter().any(|n| n == "manifest.json"));
         assert!(names.iter().any(|n| n.starts_with("logs/")));
+    }
+
+    #[test]
+    fn bundle_honors_custom_prefix_and_extension() {
+        let dir = tmp("custombundle");
+        fs::write(dir.join("myapp-active.log"), "{\"message\":\"a\"}\n").unwrap();
+        fs::write(dir.join("myapp-2026-04-16T00-00-00-001.log.gz"), vec![1, 2, 3]).unwrap();
+        // a default-prefix file that must NOT be collected
+        fs::write(dir.join("logpouch-active.jsonl"), "ignore-me\n").unwrap();
+        let out = tmp("customout");
+        let meta = BundleMetadata {
+            platform: "ios".into(), logpouch_version: "0.1.0".into(),
+            app_bundle_id: "com.example".into(), app_version: "1.2.0".into(), app_build: "120".into(),
+        };
+        let opts = BundleOptions { include_device_info: false, include_session_info: false, compress: true };
+        let zip_path = create_bundle(&dir, &out, "myapp", "log", opts, meta, 1_776_297_600_000).unwrap();
+
+        let f = fs::File::open(&zip_path).unwrap();
+        let mut zip = zip::ZipArchive::new(f).unwrap();
+        let names: Vec<String> = (0..zip.len()).map(|i| zip.by_index(i).unwrap().name().to_string()).collect();
+        assert!(names.iter().any(|n| n == "logs/myapp-active-copy.log"), "custom active copied: {names:?}");
+        assert!(names.iter().any(|n| n == "logs/myapp-2026-04-16T00-00-00-001.log.gz"), "custom rotated collected: {names:?}");
+        assert!(!names.iter().any(|n| n.contains("logpouch")), "default-prefix file must be ignored: {names:?}");
     }
 }

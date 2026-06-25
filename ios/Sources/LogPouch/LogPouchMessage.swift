@@ -25,7 +25,7 @@ public struct LogPouchMessage: ExpressibleByStringInterpolation, ExpressibleBySt
         }
         public mutating func appendInterpolation(_ value: Int, privacy: LogPrivacy = .public) {
             let s = String(value)
-            append(stringValue: s, logValue: privacy == .public ? .public(Int64(value)) : .private(s), privacy: privacy)
+            append(stringValue: s, logValue: privacy == .public ? .public(value) : .private(s), privacy: privacy)
         }
         public mutating func appendInterpolation<T: CustomStringConvertible>(_ value: T, privacy: LogPrivacy = .public) {
             let s = value.description

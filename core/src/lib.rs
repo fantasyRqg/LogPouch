@@ -37,6 +37,8 @@ pub struct Engine {
     log_dir: PathBuf,
     file_name_prefix: String,
     file_extension: String,
+    redaction_policy: String,
+    redaction_applied: bool,
 }
 
 impl Engine {
@@ -48,6 +50,8 @@ impl Engine {
         let log_dir = cfg.log_directory.clone();
         let file_name_prefix = cfg.file_name_prefix.clone();
         let file_extension = cfg.file_extension.clone();
+        let redaction_policy = cfg.redaction.policy_name().to_string();
+        let redaction_applied = cfg.redaction.is_applied();
         let mut sinks: Vec<Box<dyn Sink>> = vec![Box::new(FileSink::new(cfg.clone())?)];
         if cfg.mirror_to_native_console {
             if let Some(cb) = console {
@@ -60,6 +64,8 @@ impl Engine {
             log_dir,
             file_name_prefix,
             file_extension,
+            redaction_policy,
+            redaction_applied,
         })
     }
 
@@ -81,8 +87,12 @@ impl Engine {
         &self,
         out_dir: &Path,
         opts: BundleOptions,
-        meta: BundleMetadata,
+        mut meta: BundleMetadata,
     ) -> Result<PathBuf, LogPouchError> {
+        // The engine is the source of truth for the applied redaction policy;
+        // override whatever the caller supplied so the manifest cannot lie.
+        meta.redaction_policy = self.redaction_policy.clone();
+        meta.redaction_applied = self.redaction_applied;
         self.flush()?;
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

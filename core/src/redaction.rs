@@ -16,6 +16,7 @@ const REDACTED: &str = "<redacted>";
 pub struct RedactionPolicy {
     pub scan_message_body: bool,
     pub private_strategy: PrivateStrategy,
+    name: String,
     patterns: Vec<Regex>,
 }
 
@@ -24,8 +25,20 @@ impl RedactionPolicy {
         RedactionPolicy {
             scan_message_body: false,
             private_strategy: PrivateStrategy::Redact,
+            name: "none".into(),
             patterns: vec![],
         }
+    }
+
+    /// Stable identifier for this policy (e.g. `"mobileSafe"`, `"none"`),
+    /// used in the support-bundle manifest.
+    pub fn policy_name(&self) -> &str {
+        &self.name
+    }
+
+    /// Whether this policy actually scrubs anything (false for [`RedactionPolicy::none`]).
+    pub fn is_applied(&self) -> bool {
+        self.scan_message_body || !self.patterns.is_empty()
     }
 
     /// The raw regex pattern strings used by [`RedactionPolicy::mobile_safe`].
@@ -62,6 +75,7 @@ impl RedactionPolicy {
         RedactionPolicy {
             scan_message_body: true,
             private_strategy: PrivateStrategy::Redact,
+            name: "mobileSafe".into(),
             patterns,
         }
     }
@@ -175,6 +189,16 @@ mod tests {
         let mut ev = ev_with("user@example.com");
         RedactionPolicy::none().redact_event(&mut ev);
         assert_eq!(ev.message, "user@example.com");
+    }
+
+    #[test]
+    fn policy_descriptor_reflects_constructor() {
+        let m = RedactionPolicy::mobile_safe();
+        assert_eq!(m.policy_name(), "mobileSafe");
+        assert!(m.is_applied());
+        let n = RedactionPolicy::none();
+        assert_eq!(n.policy_name(), "none");
+        assert!(!n.is_applied());
     }
 
     #[test]

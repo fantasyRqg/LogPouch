@@ -18,6 +18,10 @@ pub struct BundleMetadata {
     pub app_bundle_id: String,
     pub app_version: String,
     pub app_build: String,
+    /// Name of the redaction policy applied to these logs (e.g. "mobileSafe", "none").
+    pub redaction_policy: String,
+    /// Whether redaction actually scrubbed anything.
+    pub redaction_applied: bool,
 }
 
 use sha2::{Digest, Sha256};
@@ -87,7 +91,7 @@ pub fn create_bundle(
         logpouch_version: meta.logpouch_version.clone(),
         app: AppMeta { bundle_id: meta.app_bundle_id, version: meta.app_version, build: meta.app_build },
         files: files_meta,
-        redaction: RedactionMeta { policy: "mobileSafe".into(), applied: true },
+        redaction: RedactionMeta { policy: meta.redaction_policy.clone(), applied: meta.redaction_applied },
     };
     let manifest_json = serde_json::to_string_pretty(&manifest)
         .map_err(|e| LogPouchError::BundleFailed(e.to_string()))?;
@@ -99,7 +103,7 @@ pub fn create_bundle(
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod tests {
     use super::*;
 
@@ -119,6 +123,7 @@ mod tests {
         let meta = BundleMetadata {
             platform: "ios".into(), logpouch_version: "0.1.0".into(),
             app_bundle_id: "com.example".into(), app_version: "1.2.0".into(), app_build: "120".into(),
+            redaction_policy: "mobileSafe".into(), redaction_applied: true,
         };
         let opts = BundleOptions { include_device_info: false, include_session_info: false, compress: true };
         let zip_path = create_bundle(&dir, &out, "logpouch", "jsonl", opts, meta, 1_776_297_600_000).unwrap();
@@ -147,6 +152,7 @@ mod tests {
         let meta = BundleMetadata {
             platform: "ios".into(), logpouch_version: "0.1.0".into(),
             app_bundle_id: "com.example".into(), app_version: "1.2.0".into(), app_build: "120".into(),
+            redaction_policy: "mobileSafe".into(), redaction_applied: true,
         };
         let opts = BundleOptions { include_device_info: false, include_session_info: false, compress: true };
         let zip_path = create_bundle(&dir, &out, "myapp", "log", opts, meta, 1_776_297_600_000).unwrap();
@@ -157,5 +163,41 @@ mod tests {
         assert!(names.iter().any(|n| n == "logs/myapp-active-copy.log"), "custom active copied: {names:?}");
         assert!(names.iter().any(|n| n == "logs/myapp-2026-04-16T00-00-00-001.log.gz"), "custom rotated collected: {names:?}");
         assert!(!names.iter().any(|n| n.contains("logpouch")), "default-prefix file must be ignored: {names:?}");
+    }
+
+    fn read_manifest(zip_path: &Path) -> serde_json::Value {
+        let f = fs::File::open(zip_path).unwrap();
+        let mut zip = zip::ZipArchive::new(f).unwrap();
+        let mut s = String::new();
+        zip.by_name("manifest.json").unwrap().read_to_string(&mut s).unwrap();
+        serde_json::from_str(&s).unwrap()
+    }
+
+    fn meta_with(policy: &str, applied: bool) -> BundleMetadata {
+        BundleMetadata {
+            platform: "ios".into(), logpouch_version: "0.1.0".into(),
+            app_bundle_id: "com.example".into(), app_version: "1.0".into(), app_build: "1".into(),
+            redaction_policy: policy.into(), redaction_applied: applied,
+        }
+    }
+
+    #[test]
+    fn manifest_reports_actual_redaction_policy() {
+        let dir = tmp("redmanifest");
+        fs::write(dir.join("logpouch-active.jsonl"), "{\"m\":1}\n").unwrap();
+        let out = tmp("redmanifestout");
+        let opts = BundleOptions { include_device_info: false, include_session_info: false, compress: true };
+
+        // none() policy -> applied:false, policy:"none"
+        let z1 = create_bundle(&dir, &out, "logpouch", "jsonl", opts.clone(), meta_with("none", false), 1_776_297_600_000).unwrap();
+        let m1 = read_manifest(&z1);
+        assert_eq!(m1["redaction"]["policy"], "none");
+        assert_eq!(m1["redaction"]["applied"], false);
+
+        // mobileSafe -> applied:true, policy:"mobileSafe"
+        let z2 = create_bundle(&dir, &out, "logpouch", "jsonl", opts, meta_with("mobileSafe", true), 1_776_297_660_000).unwrap();
+        let m2 = read_manifest(&z2);
+        assert_eq!(m2["redaction"]["policy"], "mobileSafe");
+        assert_eq!(m2["redaction"]["applied"], true);
     }
 }

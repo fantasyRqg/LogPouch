@@ -35,6 +35,7 @@ fn end_to_end_log_flush_and_bundle() {
     let meta = logpouch_core::bundle::BundleMetadata {
         platform: "android".into(), logpouch_version: "0.1.0".into(),
         app_bundle_id: "io.logpouch.demo".into(), app_version: "1.0".into(), app_build: "1".into(),
+        redaction_policy: "mobileSafe".into(), redaction_applied: true,
     };
     let opts = logpouch_core::bundle::BundleOptions { include_device_info: true, include_session_info: true, compress: true };
     let zip = engine.create_support_bundle(&out, opts, meta).unwrap();

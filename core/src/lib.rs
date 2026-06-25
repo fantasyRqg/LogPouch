@@ -17,6 +17,7 @@ pub mod naming;
 pub mod redaction;
 pub mod retention;
 pub mod rotation;
+pub mod session;
 pub mod time_util;
 pub mod value;
 

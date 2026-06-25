@@ -21,6 +21,7 @@ pub mod session;
 pub mod sink;
 pub mod time_util;
 pub mod value;
+pub mod writer;
 
 #[cfg(test)]
 mod smoke {

@@ -20,6 +20,16 @@
 //! reason, [`Status::queue_depth`] reports `0` in v0.1. This is a deliberate,
 //! disclosed simplification, not a defect; it still satisfies the core
 //! bounded-memory / never-block-unless-`Block` / count-drops guarantee.
+//!
+//! # v0.1 status field coverage
+//!
+//! [`Status::last_error`] and [`Status::dropped_log_count`] are live: the
+//! former carries the most recent sink write/flush error, the latter the
+//! running drop count. The remaining [`Status`] fields are v0.1 placeholders
+//! that always report `0`: [`Status::queue_depth`] (see above), plus
+//! `current_file_path`, `current_file_size`, and `rotated_file_count` — none of
+//! which the writer currently tracks (the active-file bookkeeping lives in the
+//! `FileSink`, not the writer). Surfacing those is deferred to a later version.
 
 use crate::config::{Config, OverflowPolicy};
 use crate::error::LogPouchError;
@@ -28,7 +38,7 @@ use crate::level::Level;
 use crate::sink::Sink;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 /// A point-in-time snapshot of the writer's state.
@@ -51,6 +61,7 @@ pub struct Writer {
     tx: SyncSender<Cmd>,
     handle: Option<JoinHandle<()>>,
     dropped: Arc<AtomicU64>,
+    last_error: Arc<Mutex<Option<String>>>,
     overflow: OverflowPolicy,
     min_level: Level,
 }
@@ -61,44 +72,66 @@ impl Writer {
         cfg.validate()?;
         let (tx, rx): (SyncSender<Cmd>, Receiver<Cmd>) = sync_channel(cfg.queue_size);
         let dropped = Arc::new(AtomicU64::new(0));
+        let last_error: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+        let worker_last_error = Arc::clone(&last_error);
         let redaction = cfg.redaction.clone();
         let flush_ms = cfg.flush_interval_ms;
         let handle = std::thread::Builder::new()
             .name("logpouch-writer".into())
-            .spawn(move || loop {
-                match rx.recv_timeout(std::time::Duration::from_millis(flush_ms)) {
-                    Ok(Cmd::Log(mut ev)) => {
-                        redaction.redact_event(&mut ev);
-                        for s in sinks.iter_mut() {
-                            let _ = s.write(&ev);
-                        }
+            // Record the most recent sink error (write or flush) into the shared
+            // slot so `Writer::status().last_error` can surface it (FR-THR-3 /
+            // FR-CTL-2). A poisoned lock is ignored (best-effort diagnostics).
+            .spawn(move || {
+                let record = |e: &LogPouchError| {
+                    if let Ok(mut slot) = worker_last_error.lock() {
+                        *slot = Some(e.to_string());
                     }
-                    Ok(Cmd::Flush(ack)) => {
-                        for s in sinks.iter_mut() {
-                            let _ = s.flush();
-                        }
-                        let _ = ack.send(());
-                    }
-                    Ok(Cmd::Terminate(ack)) => {
-                        // drain anything still queued
-                        while let Ok(Cmd::Log(mut ev)) = rx.try_recv() {
+                };
+                loop {
+                    match rx.recv_timeout(std::time::Duration::from_millis(flush_ms)) {
+                        Ok(Cmd::Log(mut ev)) => {
                             redaction.redact_event(&mut ev);
                             for s in sinks.iter_mut() {
-                                let _ = s.write(&ev);
+                                if let Err(e) = s.write(&ev) {
+                                    record(&e);
+                                }
                             }
                         }
-                        for s in sinks.iter_mut() {
-                            let _ = s.flush();
+                        Ok(Cmd::Flush(ack)) => {
+                            for s in sinks.iter_mut() {
+                                if let Err(e) = s.flush() {
+                                    record(&e);
+                                }
+                            }
+                            let _ = ack.send(());
                         }
-                        let _ = ack.send(());
-                        break;
-                    }
-                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                        for s in sinks.iter_mut() {
-                            let _ = s.flush();
+                        Ok(Cmd::Terminate(ack)) => {
+                            // drain anything still queued
+                            while let Ok(Cmd::Log(mut ev)) = rx.try_recv() {
+                                redaction.redact_event(&mut ev);
+                                for s in sinks.iter_mut() {
+                                    if let Err(e) = s.write(&ev) {
+                                        record(&e);
+                                    }
+                                }
+                            }
+                            for s in sinks.iter_mut() {
+                                if let Err(e) = s.flush() {
+                                    record(&e);
+                                }
+                            }
+                            let _ = ack.send(());
+                            break;
                         }
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                            for s in sinks.iter_mut() {
+                                if let Err(e) = s.flush() {
+                                    record(&e);
+                                }
+                            }
+                        }
+                        Err(_) => break,
                     }
-                    Err(_) => break,
                 }
             })
             .map_err(|e| LogPouchError::Config(e.to_string()))?;
@@ -106,6 +139,7 @@ impl Writer {
             tx,
             handle: Some(handle),
             dropped,
+            last_error,
             overflow: cfg.overflow_policy,
             min_level: cfg.minimum_level,
         })
@@ -152,11 +186,16 @@ impl Writer {
 
     /// Snapshot the writer's current status.
     pub fn status(&self) -> Status {
+        let last_error = self
+            .last_error
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone());
         Status {
             enabled: true,
             queue_depth: 0,
             dropped_log_count: self.dropped.load(Ordering::Relaxed),
-            last_error: None,
+            last_error,
         }
     }
 }
@@ -175,6 +214,16 @@ mod tests {
         fn write(&mut self, ev: &LogEvent) -> Result<(), LogPouchError> {
             self.0.lock().unwrap().push(ev.message.clone());
             Ok(())
+        }
+        fn flush(&mut self) -> Result<(), LogPouchError> {
+            Ok(())
+        }
+    }
+
+    struct FailingSink;
+    impl Sink for FailingSink {
+        fn write(&mut self, _ev: &LogEvent) -> Result<(), LogPouchError> {
+            Err(LogPouchError::Io(std::io::Error::other("boom")))
         }
         fn flush(&mut self) -> Result<(), LogPouchError> {
             Ok(())
@@ -212,6 +261,18 @@ mod tests {
         }
         w.shutdown().unwrap();
         assert_eq!(store.lock().unwrap().len(), 50);
+    }
+
+    #[test]
+    fn runtime_sink_error_surfaces_in_status() {
+        let w = Writer::start(cfg("lasterr"), vec![Box::new(FailingSink)]).unwrap();
+        assert!(w.status().last_error.is_none(), "no error before any write");
+        w.log(LogEvent::new(0, Level::Info, "T", "boom-trigger", "S"));
+        w.flush().unwrap();
+        let status = w.status();
+        w.shutdown().unwrap();
+        assert!(status.last_error.is_some(), "runtime sink error must surface");
+        assert!(status.last_error.unwrap().contains("boom"));
     }
 
     #[test]

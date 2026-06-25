@@ -24,6 +24,74 @@ pub mod time_util;
 pub mod value;
 pub mod writer;
 
+use crate::bundle::{BundleMetadata, BundleOptions};
+use crate::config::Config;
+use crate::error::LogPouchError;
+use crate::event::LogEvent;
+use crate::sink::{ConsoleCallback, ConsoleSink, FileSink, Sink};
+use crate::writer::{Status, Writer};
+use std::path::{Path, PathBuf};
+
+pub struct Engine {
+    writer: Option<Writer>,
+    log_dir: PathBuf,
+}
+
+impl Engine {
+    pub fn configure(
+        cfg: Config,
+        console: Option<ConsoleCallback>,
+    ) -> Result<Engine, LogPouchError> {
+        cfg.validate()?;
+        let log_dir = cfg.log_directory.clone();
+        let mut sinks: Vec<Box<dyn Sink>> = vec![Box::new(FileSink::new(cfg.clone())?)];
+        if cfg.mirror_to_native_console {
+            if let Some(cb) = console {
+                sinks.push(Box::new(ConsoleSink::new(cb)));
+            }
+        }
+        let writer = Writer::start(cfg, sinks)?;
+        Ok(Engine {
+            writer: Some(writer),
+            log_dir,
+        })
+    }
+
+    pub fn log(&self, ev: LogEvent) {
+        if let Some(w) = &self.writer {
+            w.log(ev);
+        }
+    }
+    pub fn flush(&self) -> Result<(), LogPouchError> {
+        match &self.writer {
+            Some(w) => w.flush(),
+            None => Err(LogPouchError::NotConfigured),
+        }
+    }
+    pub fn status(&self) -> Status {
+        self.writer.as_ref().map(|w| w.status()).unwrap_or_default()
+    }
+    pub fn create_support_bundle(
+        &self,
+        out_dir: &Path,
+        opts: BundleOptions,
+        meta: BundleMetadata,
+    ) -> Result<PathBuf, LogPouchError> {
+        self.flush()?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        crate::bundle::create_bundle(&self.log_dir, out_dir, opts, meta, now)
+    }
+    pub fn shutdown(mut self) -> Result<(), LogPouchError> {
+        if let Some(w) = self.writer.take() {
+            w.shutdown()?;
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod smoke {
     #[test]

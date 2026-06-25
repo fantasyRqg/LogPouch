@@ -91,14 +91,6 @@ impl Engine {
         }
     }
 
-    /// Stop logging entirely: a disabled engine drops every event regardless of
-    /// level until process restart (FR-CTL-1).
-    pub fn disable(&self) {
-        if let Some(w) = &self.writer {
-            w.disable();
-        }
-    }
-
     /// Flush, then delete all on-disk log files (active + rotated) for this
     /// engine's directory (FR-CTL-1).
     pub fn delete_all_logs(&self) -> Result<(), LogPouchError> {

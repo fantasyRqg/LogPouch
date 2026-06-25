@@ -29,11 +29,6 @@ pub fn set_minimum_level(level: FfiLevel) {
 }
 
 #[uniffi::export]
-pub fn disable() {
-    engine::disable()
-}
-
-#[uniffi::export]
 pub fn flush() -> Result<(), FfiError> {
     engine::flush()
 }

@@ -47,12 +47,6 @@ pub fn set_minimum_level(level: FfiLevel) {
     }
 }
 
-pub fn disable() {
-    if let Some(e) = lock().as_ref() {
-        e.disable();
-    }
-}
-
 pub fn flush() -> Result<(), FfiError> {
     match lock().as_ref() {
         Some(e) => Ok(e.flush()?),

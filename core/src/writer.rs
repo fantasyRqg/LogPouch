@@ -36,7 +36,7 @@ use crate::error::LogPouchError;
 use crate::event::LogEvent;
 use crate::level::Level;
 use crate::sink::Sink;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -64,7 +64,6 @@ pub struct Writer {
     last_error: Arc<Mutex<Option<String>>>,
     overflow: OverflowPolicy,
     min_level: Arc<AtomicU8>,
-    disabled: Arc<AtomicBool>,
 }
 
 impl Writer {
@@ -143,7 +142,6 @@ impl Writer {
             last_error,
             overflow: cfg.overflow_policy,
             min_level: Arc::new(AtomicU8::new(cfg.minimum_level as u8)),
-            disabled: Arc::new(AtomicBool::new(false)),
         })
     }
 
@@ -152,17 +150,8 @@ impl Writer {
         self.min_level.store(level as u8, Ordering::Relaxed);
     }
 
-    /// Permanently gate every event (until process restart): a disabled writer
-    /// drops all logs regardless of level (FR-CTL-1).
-    pub fn disable(&self) {
-        self.disabled.store(true, Ordering::Relaxed);
-    }
-
     /// Enqueue an event. Non-blocking unless [`OverflowPolicy::Block`].
     pub fn log(&self, ev: LogEvent) {
-        if self.disabled.load(Ordering::Relaxed) {
-            return;
-        }
         let min = level_from_u8(self.min_level.load(Ordering::Relaxed));
         if !ev.level.enabled(min) {
             return;

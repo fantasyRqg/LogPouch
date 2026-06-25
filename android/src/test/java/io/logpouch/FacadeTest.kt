@@ -41,4 +41,14 @@ class FacadeTest {
         blocker.delete()
         LogPouch.shutdown()
     }
+
+    /** §32: blocking ops surface the public [LogPouchException], not the generated FfiException. */
+    @Test fun flushAfterShutdownThrowsLogPouchException() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        LogPouch.configure(ctx, LogPouchConfig(minimumLevel = LogLevel.TRACE))
+        LogPouch.shutdown()
+        // After shutdown the core is NotConfigured; the FFI returns Err, which is
+        // rethrown as the public LogPouchException.
+        assertThrows(LogPouchException::class.java) { LogPouch.flush() }
+    }
 }

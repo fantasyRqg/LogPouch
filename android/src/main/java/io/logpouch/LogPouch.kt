@@ -95,20 +95,26 @@ object LogPouch {
     /** Current native status. Does not throw across the FFI. */
     @JvmStatic fun status(): LogPouchStatus = LogPouchStatus.fromFfi(ffiStatus())
 
-    /** Blocks until queued logs are written. Throws [uniffi.logpouch_ffi.FfiException] on I/O failure. */
-    @JvmStatic @Throws(FfiException::class) fun flush() = ffiFlush()
+    /** Blocks until queued logs are written. Throws [LogPouchException] on I/O failure. */
+    @JvmStatic @Throws(LogPouchException::class)
+    fun flush() {
+        try { ffiFlush() } catch (e: FfiException) { throw LogPouchException(e.message, e) }
+    }
 
-    /** Deletes all on-disk logs. Throws [uniffi.logpouch_ffi.FfiException] on I/O failure. */
-    @JvmStatic @Throws(FfiException::class) fun deleteAllLogs() = ffiDeleteAllLogs()
+    /** Deletes all on-disk logs. Throws [LogPouchException] on I/O failure. */
+    @JvmStatic @Throws(LogPouchException::class)
+    fun deleteAllLogs() {
+        try { ffiDeleteAllLogs() } catch (e: FfiException) { throw LogPouchException(e.message, e) }
+    }
 
     /** Stops the core and flushes. Tolerant of being called when not configured. */
     @JvmStatic fun shutdown() { runCatching { ffiShutdown() } }
 
     /**
      * Produces a support bundle under [outputDir]. Blocking; throws
-     * [uniffi.logpouch_ffi.FfiException] on failure. Call off the main thread.
+     * [LogPouchException] on failure. Call off the main thread.
      */
-    @JvmStatic @JvmOverloads @Throws(FfiException::class)
+    @JvmStatic @JvmOverloads @Throws(LogPouchException::class)
     fun createSupportBundle(
         outputDir: File,
         includeDeviceInfo: Boolean = true,
@@ -123,7 +129,11 @@ object LogPouch {
             appVersion = appVersion,
             appBuild = appBuild,
         )
-        val path = ffiCreateSupportBundle(outputDir.absolutePath, opts, meta)
+        val path = try {
+            ffiCreateSupportBundle(outputDir.absolutePath, opts, meta)
+        } catch (e: FfiException) {
+            throw LogPouchException(e.message, e)
+        }
         return SupportBundle(File(path))
     }
 }

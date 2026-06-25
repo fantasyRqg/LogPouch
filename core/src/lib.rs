@@ -9,6 +9,7 @@
 
 pub mod error;
 pub mod level;
+pub mod time_util;
 pub mod value;
 
 #[cfg(test)]

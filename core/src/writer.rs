@@ -36,7 +36,7 @@ use crate::error::LogPouchError;
 use crate::event::LogEvent;
 use crate::level::Level;
 use crate::sink::Sink;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -63,7 +63,8 @@ pub struct Writer {
     dropped: Arc<AtomicU64>,
     last_error: Arc<Mutex<Option<String>>>,
     overflow: OverflowPolicy,
-    min_level: Level,
+    min_level: Arc<AtomicU8>,
+    disabled: Arc<AtomicBool>,
 }
 
 impl Writer {
@@ -141,13 +142,29 @@ impl Writer {
             dropped,
             last_error,
             overflow: cfg.overflow_policy,
-            min_level: cfg.minimum_level,
+            min_level: Arc::new(AtomicU8::new(cfg.minimum_level as u8)),
+            disabled: Arc::new(AtomicBool::new(false)),
         })
+    }
+
+    /// Raise or lower the runtime minimum level gate.
+    pub fn set_minimum_level(&self, level: Level) {
+        self.min_level.store(level as u8, Ordering::Relaxed);
+    }
+
+    /// Permanently gate every event (until process restart): a disabled writer
+    /// drops all logs regardless of level (FR-CTL-1).
+    pub fn disable(&self) {
+        self.disabled.store(true, Ordering::Relaxed);
     }
 
     /// Enqueue an event. Non-blocking unless [`OverflowPolicy::Block`].
     pub fn log(&self, ev: LogEvent) {
-        if !ev.level.enabled(self.min_level) {
+        if self.disabled.load(Ordering::Relaxed) {
+            return;
+        }
+        let min = level_from_u8(self.min_level.load(Ordering::Relaxed));
+        if !ev.level.enabled(min) {
             return;
         }
         match self.tx.try_send(Cmd::Log(Box::new(ev))) {
@@ -197,6 +214,19 @@ impl Writer {
             dropped_log_count: self.dropped.load(Ordering::Relaxed),
             last_error,
         }
+    }
+}
+
+fn level_from_u8(v: u8) -> Level {
+    match v {
+        0 => Level::Trace,
+        1 => Level::Debug,
+        2 => Level::Info,
+        3 => Level::Notice,
+        4 => Level::Warning,
+        5 => Level::Error,
+        6 => Level::Critical,
+        _ => Level::Fault,
     }
 }
 
@@ -273,6 +303,22 @@ mod tests {
         w.shutdown().unwrap();
         assert!(status.last_error.is_some(), "runtime sink error must surface");
         assert!(status.last_error.unwrap().contains("boom"));
+    }
+
+    #[test]
+    fn set_minimum_level_changes_gate_at_runtime() {
+        let store = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink: Box<dyn Sink> = Box::new(MemSink(store.clone()));
+        let mut c = cfg("setlevel");
+        c.minimum_level = Level::Trace;
+        let w = Writer::start(c, vec![sink]).unwrap();
+        w.set_minimum_level(Level::Error);          // raise the bar at runtime
+        w.log(LogEvent::new(0, Level::Info, "T", "dropped", "S"));   // below Error → gated
+        w.log(LogEvent::new(0, Level::Error, "T", "kept", "S"));
+        w.flush().unwrap();
+        w.shutdown().unwrap();
+        let got = store.lock().unwrap();
+        assert_eq!(*got, vec!["kept".to_string()]);
     }
 
     #[test]

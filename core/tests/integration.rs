@@ -43,3 +43,23 @@ fn end_to_end_log_flush_and_bundle() {
 
     engine.shutdown().unwrap();
 }
+
+#[test]
+fn disable_and_delete_all_logs() {
+    let c = cfg("control");
+    let dir = c.log_directory.clone();
+    let engine = Engine::configure(c, None).unwrap();
+    engine.log(LogEvent::new(0, Level::Info, "T", "before", "S"));
+    engine.flush().unwrap();
+    assert!(dir.join("logpouch-active.jsonl").exists());
+
+    engine.disable();
+    engine.log(LogEvent::new(0, Level::Info, "T", "after-disable", "S"));
+    engine.flush().unwrap();
+    let active = std::fs::read_to_string(dir.join("logpouch-active.jsonl")).unwrap();
+    assert!(!active.contains("after-disable"), "disabled engine must not log");
+
+    engine.delete_all_logs().unwrap();
+    assert!(!dir.join("logpouch-active.jsonl").exists(), "logs deleted");
+    engine.shutdown().unwrap();
+}

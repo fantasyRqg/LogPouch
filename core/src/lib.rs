@@ -11,6 +11,7 @@ pub mod config;
 pub mod error;
 pub mod event;
 pub mod formatter;
+pub mod journal;
 pub mod level;
 pub mod redaction;
 pub mod time_util;

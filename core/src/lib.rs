@@ -1,0 +1,16 @@
+#![deny(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
+//! LogPouch core engine. Pure Rust, no FFI/platform dependencies.
+
+#[cfg(test)]
+mod smoke {
+    #[test]
+    fn crate_builds() {
+        assert_eq!(2 + 2, 4);
+    }
+}

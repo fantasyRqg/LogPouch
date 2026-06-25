@@ -15,4 +15,12 @@ cargo ndk \
   -o "$OUT" \
   build -p logpouch-ffi --release
 
-echo "Built native libs → $OUT/<abi>/liblogpouch_ffi.so"
+# Regenerate Kotlin bindings (committed) from a built library.
+cargo build -p logpouch-ffi --release
+LIB="target/release/liblogpouch_ffi.dylib"; [ -f "$LIB" ] || LIB="target/release/liblogpouch_ffi.so"
+[ -f "$LIB" ] || { echo "native lib not found: $LIB" >&2; exit 1; }
+cargo run -p logpouch-ffi --bin uniffi-bindgen -- generate --library "$LIB" --language kotlin --out-dir build/kotlin-bindings
+mkdir -p android/src/main/java/uniffi/logpouch_ffi
+cp build/kotlin-bindings/uniffi/logpouch_ffi/logpouch_ffi.kt android/src/main/java/uniffi/logpouch_ffi/logpouch_ffi.kt
+
+echo "Built jniLibs (arm64-v8a, x86_64, armeabi-v7a) → $OUT/<abi>/liblogpouch_ffi.so + regenerated Kotlin bindings"

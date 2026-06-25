@@ -4,6 +4,18 @@ plugins {
     id("maven-publish")
 }
 
+fun hostRustTriple(): String {
+    val os = System.getProperty("os.name").lowercase()
+    val arch = System.getProperty("os.arch").lowercase()
+    val cpu = if (arch.contains("aarch64") || arch.contains("arm64")) "aarch64" else "x86_64"
+    return when {
+        os.contains("mac") || os.contains("darwin") -> "$cpu-apple-darwin"
+        os.contains("linux") -> "$cpu-unknown-linux-gnu"
+        os.contains("win") -> "$cpu-pc-windows-msvc"
+        else -> "$cpu-apple-darwin"
+    }
+}
+
 android {
     namespace = "io.logpouch"
     compileSdk = 34
@@ -24,7 +36,7 @@ android {
             isReturnDefaultValues = true
             all {
                 // JNA loads the host dylib for host-JVM unit tests.
-                it.systemProperty("jna.library.path", "${rootDir}/target/aarch64-apple-darwin/release")
+                it.systemProperty("jna.library.path", "${rootDir}/target/${hostRustTriple()}/release")
             }
         }
     }
@@ -41,7 +53,16 @@ dependencies {
     testImplementation("androidx.test:core:1.6.1")
 }
 
+// Rebuild the host FFI dylib before Robolectric unit tests so they never run
+// against a stale UniFFI binding.
+val buildHostFfi by tasks.registering(Exec::class) {
+    workingDir = rootDir
+    commandLine("cargo", "build", "-p", "logpouch-ffi", "--release", "--target", hostRustTriple())
+}
+tasks.withType<Test>().configureEach { dependsOn(buildHostFfi) }
+
 afterEvaluate {
+    tasks.findByName("testDebugUnitTest")?.dependsOn(buildHostFfi)
     publishing {
         publications {
             create<MavenPublication>("release") {

@@ -2,7 +2,7 @@ import Foundation
 
 /// LogPouch — first-class local logging for iOS. Static facade over the Rust core (via UniFFI).
 public enum LogPouch {
-    private static let bgQueue = DispatchQueue(label: "io.logpouch.async", qos: .utility)
+    private static let bgQueue = DispatchQueue(label: "io.logpouch.async", qos: .utility, attributes: .concurrent)
     private static var subsystem: String = Bundle.main.bundleIdentifier ?? "io.logpouch"
 
     /// Configure the logging engine. Non-crashing: the core rejects an unusable directory

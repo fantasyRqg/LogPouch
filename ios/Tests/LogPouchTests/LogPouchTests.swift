@@ -30,6 +30,13 @@ final class ValueTypeTests: XCTestCase {
     func testLogValueTags() {
         XCTAssertEqual(LogValue.private("secret").toFfi(), FfiLogValue.private(v: .str(v: "secret")))
         XCTAssertEqual(LogValue.public(3).toFfi(), FfiLogValue.public(v: .i64(v: 3)))
+        // Parity + float across public/private/secret tags.
+        XCTAssertEqual(LogValue.public("s").toFfi(), FfiLogValue.public(v: .str(v: "s")))
+        XCTAssertEqual(LogValue.public(true).toFfi(), FfiLogValue.public(v: .bool(v: true)))
+        XCTAssertEqual(LogValue.public(3.0).toFfi(), FfiLogValue.public(v: .f64(v: 3.0)))
+        XCTAssertEqual(LogValue.secret("x").toFfi(), FfiLogValue.secret(v: .str(v: "x")))
+        XCTAssertEqual(LogValue.private(7).toFfi(), FfiLogValue.private(v: .i64(v: 7)))
+        XCTAssertEqual(LogValue.secret(2.5).toFfi(), FfiLogValue.secret(v: .f64(v: 2.5)))
     }
 }
 
@@ -91,6 +98,55 @@ final class LoggerTests: XCTestCase {
         XCTAssertTrue(contents.contains("Checkout"), "category present")
         XCTAssertFalse(contents.contains("buyer@example.com"), "private interpolation redacted")
         XCTAssertTrue(contents.contains("42"), "public interpolation preserved")
+        LogPouch.shutdown()
+    }
+}
+
+final class SessionAndLevelTests: XCTestCase {
+    func tempDir(_ name: String) -> String {
+        let d = NSTemporaryDirectory() + "lp_session_\(name)_\(UUID().uuidString)"
+        try? FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true)
+        return d
+    }
+
+    func testLoggedEventCarriesNonEmptySessionId() throws {
+        let dir = tempDir("sid")
+        var cfg = LogPouchConfig.releaseDefault(directory: dir)
+        cfg.minimumLevel = .trace
+        LogPouch.configure(cfg)
+
+        LogPouch.info("session probe")
+
+        let flushed = expectation(description: "flush")
+        Task { try await LogPouch.flush(); flushed.fulfill() }
+        wait(for: [flushed], timeout: 5)
+
+        let contents = try String(contentsOfFile: dir + "/logpouch-active.jsonl", encoding: .utf8)
+        // End-to-end proof: the core stamps a real session id through iOS → FFI → core.
+        XCTAssertFalse(contents.contains("\"session_id\":\"\""), "session_id must not be empty")
+        XCTAssertTrue(contents.range(of: "\"session_id\":\"[^\"]+\"", options: .regularExpression) != nil,
+                      "a non-empty session_id is present")
+        LogPouch.shutdown()
+    }
+
+    func testGlobalLevelRouting() throws {
+        let dir = tempDir("levels")
+        var cfg = LogPouchConfig.releaseDefault(directory: dir)
+        cfg.minimumLevel = .trace
+        LogPouch.configure(cfg)
+
+        LogPouch.warning("warn line")
+        LogPouch.debug("debug line")
+
+        let flushed = expectation(description: "flush")
+        Task { try await LogPouch.flush(); flushed.fulfill() }
+        wait(for: [flushed], timeout: 5)
+
+        let contents = try String(contentsOfFile: dir + "/logpouch-active.jsonl", encoding: .utf8)
+        XCTAssertTrue(contents.contains("warn line"))
+        XCTAssertTrue(contents.contains("debug line"))
+        XCTAssertTrue(contents.contains("\"warning\"") || contents.contains("\"level\":\"warning\""),
+                      "warning level routed")
         LogPouch.shutdown()
     }
 }

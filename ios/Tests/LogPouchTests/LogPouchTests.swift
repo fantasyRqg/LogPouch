@@ -94,3 +94,31 @@ final class LoggerTests: XCTestCase {
         LogPouch.shutdown()
     }
 }
+
+final class GlobalAndBundleTests: XCTestCase {
+    func testGlobalCallsAndBundleCreation() throws {
+        let dir = NSTemporaryDirectory() + "lp_bundle_\(UUID().uuidString)"
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        var cfg = LogPouchConfig.releaseDefault(directory: dir)
+        cfg.minimumLevel = .trace
+        LogPouch.configure(cfg)
+
+        LogPouch.info("app started")
+        LogPouch.error("load failed")
+
+        let out = dir + "/out"
+        let bundled = expectation(description: "bundle")
+        var bundleURL: URL?
+        Task {
+            try await LogPouch.flush()
+            bundleURL = try await LogPouch.createSupportBundle(outputDirectory: out)
+            bundled.fulfill()
+        }
+        wait(for: [bundled], timeout: 10)
+
+        let url = try XCTUnwrap(bundleURL)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), "bundle zip exists")
+        XCTAssertTrue(url.path.hasSuffix(".zip"))
+        LogPouch.shutdown()
+    }
+}

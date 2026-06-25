@@ -77,4 +77,13 @@ public enum LogPouch {
     }
 
     static func nowMillis() -> UInt64 { UInt64(Date().timeIntervalSince1970 * 1000) }
+
+    // MARK: - Global convenience calls (default tag "App")
+
+    public static func debug(_ message: String, tag: String = "App")    { log(level: .debug, tag: tag, message: message) }
+    public static func info(_ message: String, tag: String = "App")     { log(level: .info, tag: tag, message: message) }
+    public static func notice(_ message: String, tag: String = "App")   { log(level: .notice, tag: tag, message: message) }
+    public static func warning(_ message: String, tag: String = "App")  { log(level: .warning, tag: tag, message: message) }
+    public static func error(_ message: String, tag: String = "App", error: Error? = nil) { log(level: .error, tag: tag, message: message, error: error) }
+    public static func critical(_ message: String, tag: String = "App") { log(level: .critical, tag: tag, message: message) }
 }

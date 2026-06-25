@@ -130,3 +130,91 @@ fn delete_all_logs_reports_failure() {
     engine.shutdown().unwrap();
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// Drives the live pipeline (Engine -> writer -> FileSink) through many rotations
+/// and asserts the retention caps actually hold on disk — the end-to-end proof
+/// that retention is enforced, not just that `enforce_retention` works in isolation.
+#[test]
+fn retention_caps_enforced_end_to_end() {
+    let mut c = cfg("retention");
+    c.max_file_size_bytes = 256; // tiny: every log line exceeds it -> rotation per event
+    c.max_files = 3;
+    c.max_total_size_bytes = 4096;
+    c.compression_enabled = false; // rotated segments stay .jsonl (predictable, no .gz)
+    c.redaction = RedactionPolicy::none(); // keep message text intact for the content checks
+    let dir = c.log_directory.clone();
+    let engine = Engine::configure(c, None).unwrap();
+
+    // Increasing ts -> distinct rotated-file timestamps -> deterministic oldest-first eviction.
+    for i in 0..60u64 {
+        engine.log(LogEvent::new(
+            1_776_297_600_000 + i * 1000,
+            Level::Info,
+            "Net",
+            &format!("retention event number {i} with padding to exceed the small max file size"),
+            "S",
+        ));
+        engine.flush().unwrap();
+    }
+    engine.flush().unwrap();
+
+    let names: Vec<String> = fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .collect();
+
+    // max_files cap: rotated segments (timestamped, exclude the active file) must be <= 3.
+    let rotated: Vec<&String> = names
+        .iter()
+        .filter(|n| n.starts_with("logpouch-2") && n.ends_with(".jsonl"))
+        .collect();
+    assert!(
+        rotated.len() <= 3,
+        "max_files cap violated: {} rotated files {:?}",
+        rotated.len(),
+        rotated
+    );
+
+    // The active file is never deleted by retention.
+    assert!(
+        dir.join("logpouch-active.jsonl").exists(),
+        "active file must survive retention"
+    );
+
+    // max_total_size cap: all .jsonl segments stay within budget (+ one active-file allowance).
+    let total: u64 = fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| {
+            let n = e.file_name().to_string_lossy().to_string();
+            n.starts_with("logpouch-") && n.ends_with(".jsonl")
+        })
+        .map(|e| e.metadata().map(|m| m.len()).unwrap_or(0))
+        .sum();
+    assert!(
+        total <= 4096 + 256,
+        "max_total_size cap violated: {total} bytes on disk exceeds budget + active allowance"
+    );
+
+    // Recent events retained, oldest evicted.
+    let all_text: String = fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| {
+            let n = e.file_name().to_string_lossy().to_string();
+            n.starts_with("logpouch-") && n.ends_with(".jsonl")
+        })
+        .map(|e| fs::read_to_string(e.path()).unwrap_or_default())
+        .collect();
+    assert!(
+        all_text.contains("number 59 "),
+        "most recent event must be retained"
+    );
+    assert!(
+        !all_text.contains("number 0 "),
+        "oldest event must have been evicted by retention"
+    );
+
+    engine.shutdown().unwrap();
+}

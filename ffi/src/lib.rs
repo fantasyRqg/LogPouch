@@ -4,6 +4,7 @@
 
 uniffi::setup_scaffolding!();
 
+mod console;
 mod error;
 mod types;
 

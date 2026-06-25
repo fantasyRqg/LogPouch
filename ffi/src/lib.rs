@@ -5,6 +5,7 @@
 uniffi::setup_scaffolding!();
 
 mod error;
+mod types;
 
 #[cfg(test)]
 mod smoke {

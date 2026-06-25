@@ -32,3 +32,35 @@ final class ValueTypeTests: XCTestCase {
         XCTAssertEqual(LogValue.public(3).toFfi(), FfiLogValue.public(v: .i64(v: 3)))
     }
 }
+
+final class FacadeTests: XCTestCase {
+    func tempDir(_ name: String) -> String {
+        let d = NSTemporaryDirectory() + "lp_facade_\(name)_\(UUID().uuidString)"
+        try? FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true)
+        return d
+    }
+
+    func testConfigureLogFlushRedactDeleteShutdown() throws {
+        let dir = tempDir("e2e")
+        var cfg = LogPouchConfig.releaseDefault(directory: dir)
+        cfg.minimumLevel = .trace
+        LogPouch.configure(cfg)
+
+        LogPouch.log(level: .info, tag: "Net", message: "contact user@example.com now", metadata: [:])
+        let flushed = expectation(description: "flush")
+        Task { try await LogPouch.flush(); flushed.fulfill() }
+        wait(for: [flushed], timeout: 5)
+
+        let active = dir + "/logpouch-active.jsonl"
+        let contents = try String(contentsOfFile: active, encoding: .utf8)
+        XCTAssertTrue(contents.contains("\"message\""), "wrote a JSONL line")
+        XCTAssertFalse(contents.contains("user@example.com"), "email redacted across FFI")
+
+        XCTAssertTrue(LogPouch.status().enabled)
+
+        try LogPouch.deleteAllLogs()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: active), "logs deleted")
+
+        LogPouch.shutdown()
+    }
+}

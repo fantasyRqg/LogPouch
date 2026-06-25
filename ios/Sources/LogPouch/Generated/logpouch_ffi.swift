@@ -685,6 +685,8 @@ public struct FfiConfig: Equatable, Hashable {
     public var minimumLevel: FfiLevel
     public var logDirectory: String
     public var platform: String
+    public var appVersion: String
+    public var appBuild: String
     public var fileNamePrefix: String
     public var fileExtension: String
     public var format: FfiFormat
@@ -704,10 +706,12 @@ public struct FfiConfig: Equatable, Hashable {
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(minimumLevel: FfiLevel, logDirectory: String, platform: String, fileNamePrefix: String, fileExtension: String, format: FfiFormat, maxFileSizeBytes: UInt64, maxFiles: UInt32, maxTotalSizeBytes: UInt64, maxFileAgeSecs: UInt64, compressionEnabled: Bool, mirrorToNativeConsole: Bool, flushIntervalMs: UInt64, queueSize: UInt32, overflowPolicy: FfiOverflowPolicy, journalSizeBytes: UInt32, sessionTrackingEnabled: Bool, crashMarkerEnabled: Bool, redaction: FfiRedaction) {
+    public init(minimumLevel: FfiLevel, logDirectory: String, platform: String, appVersion: String, appBuild: String, fileNamePrefix: String, fileExtension: String, format: FfiFormat, maxFileSizeBytes: UInt64, maxFiles: UInt32, maxTotalSizeBytes: UInt64, maxFileAgeSecs: UInt64, compressionEnabled: Bool, mirrorToNativeConsole: Bool, flushIntervalMs: UInt64, queueSize: UInt32, overflowPolicy: FfiOverflowPolicy, journalSizeBytes: UInt32, sessionTrackingEnabled: Bool, crashMarkerEnabled: Bool, redaction: FfiRedaction) {
         self.minimumLevel = minimumLevel
         self.logDirectory = logDirectory
         self.platform = platform
+        self.appVersion = appVersion
+        self.appBuild = appBuild
         self.fileNamePrefix = fileNamePrefix
         self.fileExtension = fileExtension
         self.format = format
@@ -745,6 +749,8 @@ public struct FfiConverterTypeFfiConfig: FfiConverterRustBuffer {
                 minimumLevel: FfiConverterTypeFfiLevel.read(from: &buf), 
                 logDirectory: FfiConverterString.read(from: &buf), 
                 platform: FfiConverterString.read(from: &buf), 
+                appVersion: FfiConverterString.read(from: &buf), 
+                appBuild: FfiConverterString.read(from: &buf), 
                 fileNamePrefix: FfiConverterString.read(from: &buf), 
                 fileExtension: FfiConverterString.read(from: &buf), 
                 format: FfiConverterTypeFfiFormat.read(from: &buf), 
@@ -768,6 +774,8 @@ public struct FfiConverterTypeFfiConfig: FfiConverterRustBuffer {
         FfiConverterTypeFfiLevel.write(value.minimumLevel, into: &buf)
         FfiConverterString.write(value.logDirectory, into: &buf)
         FfiConverterString.write(value.platform, into: &buf)
+        FfiConverterString.write(value.appVersion, into: &buf)
+        FfiConverterString.write(value.appBuild, into: &buf)
         FfiConverterString.write(value.fileNamePrefix, into: &buf)
         FfiConverterString.write(value.fileExtension, into: &buf)
         FfiConverterTypeFfiFormat.write(value.format, into: &buf)

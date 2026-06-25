@@ -61,6 +61,46 @@ fn delete_all_logs_removes_files() {
     engine.shutdown().unwrap();
 }
 
+#[test]
+fn configured_engine_stamps_session_id() {
+    let c = cfg("session_stamp");
+    let dir = c.log_directory.clone();
+    // Defaults have session_tracking_enabled = true.
+    assert!(c.session_tracking_enabled);
+    let engine = Engine::configure(c, None).unwrap();
+
+    // Log with an EMPTY session_id: the engine must stamp its own.
+    engine.log(LogEvent::new(0, Level::Info, "T", "hi", ""));
+    engine.flush().unwrap();
+
+    let active = fs::read_to_string(dir.join("logpouch-active.jsonl")).unwrap();
+    assert!(
+        !active.contains("\"session_id\":\"\""),
+        "log line must not ship an empty session_id (§16): {active}"
+    );
+    assert!(
+        active.contains("\"session_id\":\""),
+        "log line must carry a session_id field: {active}"
+    );
+    // The stamped value must be non-empty: find the field and check the char
+    // after the opening quote is not a closing quote.
+    let marker = "\"session_id\":\"";
+    let idx = active.find(marker).expect("session_id field present");
+    let after = &active[idx + marker.len()..];
+    assert!(
+        !after.starts_with('"'),
+        "session_id value must be non-empty: {active}"
+    );
+
+    // Crash marker active: session-current.json present while running.
+    assert!(
+        dir.join("session-current.json").exists(),
+        "crash marker (session-current.json) must be active after configure"
+    );
+
+    engine.shutdown().unwrap();
+}
+
 #[cfg(unix)]
 #[test]
 fn delete_all_logs_reports_failure() {

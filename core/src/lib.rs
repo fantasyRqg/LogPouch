@@ -18,6 +18,7 @@ pub mod redaction;
 pub mod retention;
 pub mod rotation;
 pub mod session;
+pub mod sink;
 pub mod time_util;
 pub mod value;
 

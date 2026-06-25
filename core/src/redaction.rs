@@ -28,16 +28,37 @@ impl RedactionPolicy {
         }
     }
 
-    pub fn mobile_safe() -> Self {
-        let raw = [
+    /// The raw regex pattern strings used by [`RedactionPolicy::mobile_safe`].
+    ///
+    /// Exposed so a test (`all_mobile_safe_patterns_compile`) can assert each
+    /// compiles; runtime construction stays infallible via `filter_map(.ok())`.
+    pub fn mobile_safe_raw_patterns() -> &'static [&'static str] {
+        &[
             r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", // email
             r"(?i)bearer\s+[A-Za-z0-9._\-]+",                  // bearer token
             r"(?i)basic\s+[A-Za-z0-9+/=]+",                    // basic auth
             r"eyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+", // JWT
             r"\b(?:\d[ -]*?){13,16}\b",                        // card-like
             r"(?i)(password|access_token|refresh_token|api[_-]?key)\s*[=:]\s*\S+", // key=value
-        ];
-        let patterns = raw.iter().filter_map(|p| Regex::new(p).ok()).collect();
+            // phone: E.164 (+ and 7-15 digits) or common separated forms
+            // (e.g. 415-555-2671). The separated form requires at least two
+            // separators so short counts like "itemCount=3" are not matched.
+            r"\+\d{7,15}",
+            r"\b\d{3}[ .-]\d{3}[ .-]\d{4}\b",
+            // URL query parameter values: redact each `key=value` pair's value
+            // inside a query string (after `?` or `&`).
+            r"([?&][A-Za-z0-9_.\-]+=)[^&\s]+",
+            // session cookies: Cookie/Set-Cookie session/sid values
+            r"(?i)(?:set-)?cookie:\s*[A-Za-z0-9_.\-]+=[^;\s]+",
+            r"(?i)\b(session|sid|sessionid|session_id)=[^;&\s]+",
+        ]
+    }
+
+    pub fn mobile_safe() -> Self {
+        let patterns = Self::mobile_safe_raw_patterns()
+            .iter()
+            .filter_map(|p| Regex::new(p).ok())
+            .collect();
         RedactionPolicy {
             scan_message_body: true,
             private_strategy: PrivateStrategy::Redact,
@@ -154,5 +175,56 @@ mod tests {
         let mut ev = ev_with("user@example.com");
         RedactionPolicy::none().redact_event(&mut ev);
         assert_eq!(ev.message, "user@example.com");
+    }
+
+    #[test]
+    fn e164_phone_redacted() {
+        let mut ev = ev_with("dial +14155552671 immediately");
+        RedactionPolicy::mobile_safe().redact_event(&mut ev);
+        assert!(!ev.message.contains("+14155552671"));
+        assert!(ev.message.contains("<redacted>"));
+    }
+
+    #[test]
+    fn separated_phone_redacted() {
+        let mut ev = ev_with("call 415-555-2671 now");
+        RedactionPolicy::mobile_safe().redact_event(&mut ev);
+        assert!(!ev.message.contains("415-555-2671"));
+        assert!(ev.message.contains("<redacted>"));
+    }
+
+    #[test]
+    fn short_digit_counts_not_redacted() {
+        let mut ev = ev_with("itemCount=3 retries=12");
+        RedactionPolicy::mobile_safe().redact_event(&mut ev);
+        // small counts must not be treated as phone numbers
+        assert!(ev.message.contains("itemCount=3"));
+        assert!(ev.message.contains("retries=12"));
+    }
+
+    #[test]
+    fn url_query_values_redacted() {
+        let mut ev = ev_with("GET https://app.example.com/cb?token=abc123&uid=42 done");
+        RedactionPolicy::mobile_safe().redact_event(&mut ev);
+        assert!(!ev.message.contains("abc123"), "token value must not survive: {}", ev.message);
+        assert!(!ev.message.contains("uid=42"), "uid value must not survive: {}", ev.message);
+    }
+
+    #[test]
+    fn session_cookie_redacted() {
+        let mut ev = ev_with("Cookie: session=xyz789");
+        RedactionPolicy::mobile_safe().redact_event(&mut ev);
+        assert!(!ev.message.contains("xyz789"), "{}", ev.message);
+
+        let mut ev2 = ev_with("Set-Cookie: sid=abc");
+        RedactionPolicy::mobile_safe().redact_event(&mut ev2);
+        assert!(!ev2.message.contains("=abc"), "{}", ev2.message);
+    }
+
+    #[test]
+    fn all_mobile_safe_patterns_compile() {
+        for p in RedactionPolicy::mobile_safe_raw_patterns() {
+            assert!(Regex::new(p).is_ok(), "pattern failed to compile: {p}");
+        }
     }
 }

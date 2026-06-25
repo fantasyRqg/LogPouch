@@ -7,6 +7,7 @@
 
 //! LogPouch core engine. Pure Rust, no FFI/platform dependencies.
 
+pub mod error;
 pub mod level;
 pub mod value;
 

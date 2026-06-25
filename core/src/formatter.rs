@@ -52,7 +52,9 @@ fn value_to_json(v: &Value) -> String {
     match v {
         Value::Str(s) => serde_json::to_string(s).unwrap_or_else(|_| "\"\"".into()),
         Value::I64(n) => n.to_string(),
-        Value::F64(n) => n.to_string(),
+        Value::F64(n) => serde_json::Number::from_f64(*n)
+            .map(|num| num.to_string())
+            .unwrap_or_else(|| "null".into()),
         Value::Bool(b) => b.to_string(),
     }
 }
@@ -70,6 +72,7 @@ impl Formatter for TextFormatter {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
     use crate::level::Level;
@@ -104,6 +107,30 @@ mod tests {
         let mut out = String::new();
         JsonlFormatter.format(&sample(), "android", &mut out);
         assert_eq!(out.matches('\n').count(), 0);
+    }
+
+    #[test]
+    fn f64_serializes_as_json_number() {
+        let mut ev = LogEvent::new(0, Level::Info, "T", "m", "S");
+        ev.metadata
+            .insert("ratio".into(), LogValue::Public(Value::F64(3.0)));
+        let mut out = String::new();
+        JsonlFormatter.format(&ev, "android", &mut out);
+        assert!(out.contains("\"ratio\":3.0"), "expected float number, got: {out}");
+        // must be valid JSON
+        let _: serde_json::Value = serde_json::from_str(&out).unwrap();
+    }
+
+    #[test]
+    fn f64_non_finite_serializes_as_null() {
+        let mut ev = LogEvent::new(0, Level::Info, "T", "m", "S");
+        ev.metadata
+            .insert("bad".into(), LogValue::Public(Value::F64(f64::NAN)));
+        let mut out = String::new();
+        JsonlFormatter.format(&ev, "android", &mut out);
+        assert!(!out.contains("NaN"), "NaN token must never appear: {out}");
+        assert!(out.contains("\"bad\":null"), "expected null, got: {out}");
+        let _: serde_json::Value = serde_json::from_str(&out).unwrap();
     }
 
     #[test]

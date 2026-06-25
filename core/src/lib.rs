@@ -96,6 +96,10 @@ impl Engine {
     pub fn delete_all_logs(&self) -> Result<(), LogPouchError> {
         self.flush()?;
         let active = crate::naming::active_name(&self.file_name_prefix, &self.file_extension);
+        // Attempt every removal even if one fails, but remember the first hard
+        // error (ignoring `NotFound`) and surface it so a privacy caller learns
+        // if any log file could not be deleted (finding E).
+        let mut first_err: Option<LogPouchError> = None;
         for entry in std::fs::read_dir(&self.log_dir)? {
             let entry = entry?;
             let name = entry.file_name().to_string_lossy().to_string();
@@ -103,10 +107,17 @@ impl Engine {
             let is_rotated =
                 crate::naming::is_rotated_log(&name, &self.file_name_prefix, &self.file_extension);
             if is_active || is_rotated {
-                let _ = std::fs::remove_file(entry.path());
+                if let Err(e) = std::fs::remove_file(entry.path()) {
+                    if e.kind() != std::io::ErrorKind::NotFound && first_err.is_none() {
+                        first_err = Some(LogPouchError::Io(e));
+                    }
+                }
             }
         }
-        Ok(())
+        match first_err {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
     }
     pub fn create_support_bundle(
         &self,

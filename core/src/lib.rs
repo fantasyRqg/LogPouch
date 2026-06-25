@@ -39,6 +39,7 @@ pub struct Engine {
     file_extension: String,
     redaction_policy: String,
     redaction_applied: bool,
+    session_id: String,
 }
 
 impl Engine {
@@ -52,6 +53,24 @@ impl Engine {
         let file_extension = cfg.file_extension.clone();
         let redaction_policy = cfg.redaction.policy_name().to_string();
         let redaction_applied = cfg.redaction.is_applied();
+        // The configure edge is allowed to read the wall clock; downstream code
+        // takes timestamps as inputs.
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let session_id = if cfg.session_tracking_enabled {
+            let info = crate::session::start_session(
+                &cfg.log_directory,
+                &cfg.platform,
+                &cfg.app_version,
+                &cfg.build_number,
+                now_ms,
+            )?;
+            info.session_id
+        } else {
+            ulid::Ulid::new().to_string()
+        };
         let mut sinks: Vec<Box<dyn Sink>> = vec![Box::new(FileSink::new(cfg.clone())?)];
         if cfg.mirror_to_native_console {
             if let Some(cb) = console {
@@ -66,10 +85,14 @@ impl Engine {
             file_extension,
             redaction_policy,
             redaction_applied,
+            session_id,
         })
     }
 
-    pub fn log(&self, ev: LogEvent) {
+    pub fn log(&self, mut ev: LogEvent) {
+        if ev.session_id.is_empty() {
+            ev.session_id = self.session_id.clone();
+        }
         if let Some(w) = &self.writer {
             w.log(ev);
         }
@@ -148,6 +171,8 @@ impl Engine {
         if let Some(w) = self.writer.take() {
             w.shutdown()?;
         }
+        // Mark a clean shutdown; no-op if no current session file exists.
+        let _ = crate::session::end_session(&self.log_dir);
         Ok(())
     }
 }

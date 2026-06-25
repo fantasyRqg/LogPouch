@@ -115,6 +115,8 @@ mod tests {
             minimum_level: FfiLevel::Trace,
             log_directory: dir.into(),
             platform: "ios".into(),
+            app_version: "test".into(),
+            app_build: "0".into(),
             file_name_prefix: "logpouch".into(),
             file_extension: "jsonl".into(),
             format: FfiFormat::Jsonl,

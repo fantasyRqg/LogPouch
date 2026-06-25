@@ -7,3 +7,5 @@ Cargo.lock
 /ios/Binary
 /build
 /android/src/main/jniLibs
+.build/
+.swiftpm/

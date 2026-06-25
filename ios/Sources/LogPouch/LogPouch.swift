@@ -59,7 +59,7 @@ public enum LogPouch {
         let meta = FfiBundleMetadata(
             platform: "ios",
             logpouchVersion: "0.1.0",
-            appBundleId: Bundle.main.bundleIdentifier ?? "unknown",
+            appBundleId: Bundle.main.bundleIdentifier ?? "io.logpouch",
             appVersion: (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0",
             appBuild: (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "0")
         return try await withCheckedThrowingContinuation { (cont: CheckedContinuation<URL, Error>) in

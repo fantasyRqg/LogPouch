@@ -2,6 +2,9 @@ import Foundation
 
 public struct Logger {
     private let category: String
+    /// Drop-in source-compatible initializer mirroring `os.Logger(subsystem:category:)` (FR-MIG-2).
+    /// Note: in v0.1 `subsystem` is advisory and not yet routed through the core — the effective
+    /// OSLog subsystem is the app's bundle identifier. Only `category` is recorded (as the tag).
     public init(subsystem: String = Bundle.main.bundleIdentifier ?? "io.logpouch", category: String) {
         self.category = category
     }

@@ -21,21 +21,21 @@ public struct LogPouchMessage: ExpressibleByStringInterpolation, ExpressibleBySt
         public mutating func appendLiteral(_ literal: String) { text += literal }
 
         public mutating func appendInterpolation(_ value: String, privacy: LogPrivacy = .public) {
-            append(stringValue: value, logValue: logValue(for: value, privacy: privacy), privacy: privacy)
+            append(stringValue: value, logValue: logValue(for: value, privacy: privacy))
         }
         public mutating func appendInterpolation(_ value: Int, privacy: LogPrivacy = .public) {
             let s = String(value)
-            append(stringValue: s, logValue: privacy == .public ? .public(value) : .private(s), privacy: privacy)
+            append(stringValue: s, logValue: privacy == .public ? .public(value) : .private(s))
         }
         public mutating func appendInterpolation<T: CustomStringConvertible>(_ value: T, privacy: LogPrivacy = .public) {
             let s = value.description
-            append(stringValue: s, logValue: logValue(for: s, privacy: privacy), privacy: privacy)
+            append(stringValue: s, logValue: logValue(for: s, privacy: privacy))
         }
 
         private func logValue(for s: String, privacy: LogPrivacy) -> LogValue {
             switch privacy { case .public: return .public(s); case .private: return .private(s); case .sensitive: return .secret(s) }
         }
-        private mutating func append(stringValue: String, logValue: LogValue, privacy: LogPrivacy) {
+        private mutating func append(stringValue: String, logValue: LogValue) {
             // Put the RAW value into the text; the Rust core redacts it (value tags + regex).
             text += stringValue
             fields["arg\(counter)"] = logValue

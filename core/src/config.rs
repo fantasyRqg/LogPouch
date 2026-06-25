@@ -1,5 +1,6 @@
 use crate::error::LogPouchError;
 use crate::level::Level;
+use crate::redaction::RedactionPolicy;
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -42,6 +43,7 @@ pub struct Config {
     pub journal_size_bytes: usize,
     pub session_tracking_enabled: bool,
     pub crash_marker_enabled: bool,
+    pub redaction: RedactionPolicy,
 }
 
 impl Config {
@@ -66,6 +68,7 @@ impl Config {
             journal_size_bytes: 512 * 1024,
             session_tracking_enabled: true,
             crash_marker_enabled: true,
+            redaction: RedactionPolicy::mobile_safe(),
         }
     }
     pub fn release_default(dir: PathBuf) -> Self {

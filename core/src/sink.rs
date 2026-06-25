@@ -103,8 +103,8 @@ impl FileSink {
     fn render(&self, ev: &LogEvent) -> String {
         let mut out = String::new();
         match self.cfg.format {
-            Format::Jsonl => JsonlFormatter.format(ev, "android", &mut out),
-            Format::Text => TextFormatter.format(ev, "android", &mut out),
+            Format::Jsonl => JsonlFormatter.format(ev, &self.cfg.platform, &mut out),
+            Format::Text => TextFormatter.format(ev, &self.cfg.platform, &mut out),
         }
         out
     }
@@ -267,6 +267,18 @@ mod tests {
         let mut c = Config::release_default(d);
         c.minimum_level = Level::Trace;
         c
+    }
+
+    #[test]
+    fn jsonl_platform_reflects_config() {
+        let mut c = cfg("platform");
+        c.platform = "ios".into();
+        let dir = c.log_directory.clone();
+        let mut s = FileSink::new(c).unwrap();
+        s.write(&LogEvent::new(1_776_297_600_000, Level::Info, "T", "hi", "S")).unwrap();
+        s.flush().unwrap();
+        let active = fs::read_to_string(dir.join("logpouch-active.jsonl")).unwrap();
+        assert!(active.contains("\"platform\":\"ios\""), "expected configured platform: {active}");
     }
 
     #[test]

@@ -26,6 +26,7 @@ pub enum OverflowPolicy {
 pub struct Config {
     pub minimum_level: Level,
     pub log_directory: PathBuf,
+    pub platform: String,
     pub file_name_prefix: String,
     pub file_extension: String,
     pub format: Format,
@@ -51,6 +52,7 @@ impl Config {
         Config {
             minimum_level: level,
             log_directory: dir,
+            platform: "unknown".into(),
             file_name_prefix: "logpouch".into(),
             file_extension: "jsonl".into(),
             format: Format::Jsonl,

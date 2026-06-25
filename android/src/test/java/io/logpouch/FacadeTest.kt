@@ -26,4 +26,19 @@ class FacadeTest {
         assertFalse(active.exists())
         LogPouch.shutdown()
     }
+
+    /** FR-THR-3: logging init must never crash the host app. */
+    @Test fun configureDoesNotThrowWhenDirIsUnusable() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        // Block the "logpouch" directory by occupying its path with a regular file,
+        // so mkdirs() fails and the native configure cannot use the directory.
+        val blocker = File(ctx.filesDir, "logpouch")
+        blocker.deleteRecursively()
+        blocker.parentFile?.mkdirs()
+        blocker.writeText("not a directory")
+        // Must not throw, regardless of native outcome.
+        LogPouch.configure(ctx, LogPouchConfig(minimumLevel = LogLevel.TRACE))
+        blocker.delete()
+        LogPouch.shutdown()
+    }
 }

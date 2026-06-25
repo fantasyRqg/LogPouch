@@ -5,6 +5,7 @@ import uniffi.logpouch_ffi.ConsoleSink
 import uniffi.logpouch_ffi.FfiBundleMetadata
 import uniffi.logpouch_ffi.FfiBundleOptions
 import uniffi.logpouch_ffi.FfiErrorInfo
+import uniffi.logpouch_ffi.FfiException
 import uniffi.logpouch_ffi.FfiLogEvent
 import uniffi.logpouch_ffi.FfiLogValue
 import uniffi.logpouch_ffi.configure as ffiConfigure
@@ -28,20 +29,28 @@ object LogPouch {
     @Volatile private var minLevel: LogLevel = LogLevel.INFO
     @Volatile private var appVersion: String = "0"
     @Volatile private var appBuild: String = "0"
+    @Volatile private var packageName: String = "io.logpouch"
 
+    /**
+     * Configures the native core. Per FR-THR-3, logging init must never crash the host app:
+     * any failure from the native layer is swallowed (one breadcrumb is emitted to logcat).
+     * This method does not throw.
+     */
     @JvmStatic
     fun configure(context: Context, config: LogPouchConfig) {
         val dirFile = File(context.filesDir, "logpouch")
         dirFile.mkdirs()
         val dir = dirFile.absolutePath
         minLevel = config.minimumLevel
+        packageName = context.packageName
         try {
             val pkg = context.packageManager.getPackageInfo(context.packageName, 0)
             appVersion = pkg.versionName ?: "0"
             @Suppress("DEPRECATION") run { appBuild = pkg.versionCode.toString() }
         } catch (_: Throwable) { /* keep defaults */ }
         val console: ConsoleSink? = if (config.mirrorToLogcat) LogcatSink() else null
-        ffiConfigure(config.toFfi(dir, appVersion, appBuild), console)
+        runCatching { ffiConfigure(config.toFfi(dir, appVersion, appBuild), console) }
+            .onFailure { android.util.Log.e("LogPouch", "configure failed", it) }
     }
 
     @JvmStatic @JvmOverloads fun v(tag: String, msg: String, tr: Throwable? = null) = log(LogLevel.TRACE, tag, msg, tr = tr)
@@ -87,10 +96,10 @@ object LogPouch {
     @JvmStatic fun status(): LogPouchStatus = LogPouchStatus.fromFfi(ffiStatus())
 
     /** Blocks until queued logs are written. Throws [uniffi.logpouch_ffi.FfiException] on I/O failure. */
-    @JvmStatic fun flush() = ffiFlush()
+    @JvmStatic @Throws(FfiException::class) fun flush() = ffiFlush()
 
     /** Deletes all on-disk logs. Throws [uniffi.logpouch_ffi.FfiException] on I/O failure. */
-    @JvmStatic fun deleteAllLogs() = ffiDeleteAllLogs()
+    @JvmStatic @Throws(FfiException::class) fun deleteAllLogs() = ffiDeleteAllLogs()
 
     /** Stops the core and flushes. Tolerant of being called when not configured. */
     @JvmStatic fun shutdown() { runCatching { ffiShutdown() } }
@@ -99,7 +108,7 @@ object LogPouch {
      * Produces a support bundle under [outputDir]. Blocking; throws
      * [uniffi.logpouch_ffi.FfiException] on failure. Call off the main thread.
      */
-    @JvmStatic @JvmOverloads
+    @JvmStatic @JvmOverloads @Throws(FfiException::class)
     fun createSupportBundle(
         outputDir: File,
         includeDeviceInfo: Boolean = true,
@@ -110,7 +119,7 @@ object LogPouch {
         val meta = FfiBundleMetadata(
             platform = "android",
             logpouchVersion = "0.1.0",
-            appBundleId = "io.logpouch",
+            appBundleId = packageName,
             appVersion = appVersion,
             appBuild = appBuild,
         )

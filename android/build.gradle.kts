@@ -1,7 +1,10 @@
+import com.vanniktech.maven.publish.AndroidSingleVariantLibrary
+import com.vanniktech.maven.publish.SonatypeHost
+
 plugins {
     id("com.android.library") version "8.5.0"
     kotlin("android") version "2.0.0"
-    id("maven-publish")
+    id("com.vanniktech.maven.publish") version "0.30.0"
 }
 
 fun hostRustTriple(): String {
@@ -22,9 +25,6 @@ android {
     defaultConfig {
         minSdk = 23
         consumerProguardFiles("consumer-rules.pro")
-    }
-    publishing {
-        singleVariant("release")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -63,41 +63,52 @@ tasks.withType<Test>().configureEach { dependsOn(buildHostFfi) }
 
 afterEvaluate {
     tasks.findByName("testDebugUnitTest")?.dependsOn(buildHostFfi)
-    publishing {
-        publications {
-            create<MavenPublication>("release") {
-                from(components["release"])
-                groupId = "io.logpouch"
-                artifactId = "logpouch-android"
-                version = "0.1.0"
+}
 
-                pom {
-                    name = "LogPouch for Android"
-                    description = "Production-safe logging and diagnostics SDK for Android and iOS, " +
-                        "with a shared Rust core that stores app-owned rotated log files, redacts " +
-                        "sensitive data by default, mirrors to Logcat/OSLog, and exports a one-call " +
-                        "support bundle."
-                    url = "https://github.com/fantasyRqg/LogPouch"
-                    licenses {
-                        license {
-                            name = "The Apache License, Version 2.0"
-                            url = "https://www.apache.org/licenses/LICENSE-2.0.txt"
-                        }
-                    }
-                    developers {
-                        developer {
-                            id = "breeze"
-                            name = "breeze"
-                            email = "ranqingguo318@gmail.com"
-                        }
-                    }
-                    scm {
-                        connection = "scm:git:git://github.com/fantasyRqg/LogPouch.git"
-                        developerConnection = "scm:git:ssh://git@github.com/fantasyRqg/LogPouch.git"
-                        url = "https://github.com/fantasyRqg/LogPouch"
-                    }
-                }
+mavenPublishing {
+    // Publishes the release AAR plus sources + javadoc jars (both required by Central).
+    configure(
+        AndroidSingleVariantLibrary(
+            variant = "release",
+            sourcesJar = true,
+            publishJavadocJar = true,
+        ),
+    )
+    publishToMavenCentral(SonatypeHost.CENTRAL_PORTAL)
+    // Central requires signed artifacts; sign only when a key is configured so
+    // local verification (publishToMavenLocal) works without GPG set up.
+    if (project.findProperty("signingInMemoryKey") != null ||
+        project.findProperty("signing.keyId") != null
+    ) {
+        signAllPublications()
+    }
+
+    coordinates("io.github.fantasyRqg", "logpouch-android", "0.1.0")
+
+    pom {
+        name = "LogPouch for Android"
+        description = "Production-safe logging and diagnostics SDK for Android and iOS, " +
+            "with a shared Rust core that stores app-owned rotated log files, redacts " +
+            "sensitive data by default, mirrors to Logcat/OSLog, and exports a one-call " +
+            "support bundle."
+        url = "https://github.com/fantasyRqg/LogPouch"
+        licenses {
+            license {
+                name = "The Apache License, Version 2.0"
+                url = "https://www.apache.org/licenses/LICENSE-2.0.txt"
             }
+        }
+        developers {
+            developer {
+                id = "breeze"
+                name = "breeze"
+                email = "ranqingguo318@gmail.com"
+            }
+        }
+        scm {
+            connection = "scm:git:git://github.com/fantasyRqg/LogPouch.git"
+            developerConnection = "scm:git:ssh://git@github.com/fantasyRqg/LogPouch.git"
+            url = "https://github.com/fantasyRqg/LogPouch"
         }
     }
 }

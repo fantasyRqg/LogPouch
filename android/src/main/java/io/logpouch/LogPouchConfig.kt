@@ -16,11 +16,12 @@ data class LogPouchConfig(
     val queueSize: Int = 4096,
     val journalSizeBytes: Int = 512 * 1024,
     val redaction: Redaction = Redaction.MOBILE_SAFE,
+    val fileNamePrefix: String = "logpouch",
 ) {
     internal fun toFfi(directory: String, appVersion: String, appBuild: String): FfiConfig = FfiConfig(
         minimumLevel = minimumLevel.toFfi(), logDirectory = directory, platform = "android",
         appVersion = appVersion, appBuild = appBuild,
-        fileNamePrefix = "logpouch", fileExtension = "jsonl", format = FfiFormat.JSONL,
+        fileNamePrefix = fileNamePrefix, fileExtension = "jsonl", format = FfiFormat.JSONL,
         maxFileSizeBytes = maxFileSizeBytes.toULong(), maxFiles = maxFiles.toUInt(),
         maxTotalSizeBytes = maxTotalSizeBytes.toULong(), maxFileAgeSecs = maxFileAgeSecs.toULong(),
         compressionEnabled = compressionEnabled, mirrorToNativeConsole = mirrorToLogcat,

@@ -178,3 +178,26 @@ final class GlobalAndBundleTests: XCTestCase {
         LogPouch.shutdown()
     }
 }
+
+final class CustomPrefixTests: XCTestCase {
+    func testConfigurableFileNamePrefix() throws {
+        let dir = NSTemporaryDirectory() + "lp_prefix_\(UUID().uuidString)"
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        var cfg = LogPouchConfig.releaseDefault(directory: dir)
+        cfg.minimumLevel = .trace
+        cfg.fileNamePrefix = "acme-mobile"   // custom, hyphenated
+
+        LogPouch.configure(cfg)
+        LogPouch.info("started", tag: "App")
+        let flushed = expectation(description: "flush")
+        Task { try await LogPouch.flush(); flushed.fulfill() }
+        wait(for: [flushed], timeout: 5)
+
+        // Active file uses the configured prefix; no default-prefix file is created.
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir + "/acme-mobile-active.jsonl"),
+                      "active file should use the configured prefix")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir + "/logpouch-active.jsonl"),
+                       "no default-prefix file should be created")
+        LogPouch.shutdown()
+    }
+}

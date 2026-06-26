@@ -13,6 +13,7 @@ public struct LogPouchConfig {
     public var queueSize: UInt32
     public var journalSizeBytes: UInt32
     public var redaction: Redaction
+    public var fileNamePrefix: String
     public var appVersion: String
     public var appBuild: String
 
@@ -22,6 +23,7 @@ public struct LogPouchConfig {
                 compressionEnabled: Bool = true, mirrorToOSLog: Bool = false,
                 flushIntervalMs: UInt64 = 1000, queueSize: UInt32 = 4096,
                 journalSizeBytes: UInt32 = 512 * 1024, redaction: Redaction = .mobileSafe,
+                fileNamePrefix: String = "logpouch",
                 appVersion: String = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0",
                 appBuild: String = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "0") {
         self.minimumLevel = minimumLevel
@@ -36,6 +38,7 @@ public struct LogPouchConfig {
         self.queueSize = queueSize
         self.journalSizeBytes = journalSizeBytes
         self.redaction = redaction
+        self.fileNamePrefix = fileNamePrefix
         self.appVersion = appVersion
         self.appBuild = appBuild
     }
@@ -59,7 +62,7 @@ public struct LogPouchConfig {
         FfiConfig(
             minimumLevel: minimumLevel.toFfi(), logDirectory: logDirectory, platform: "ios",
             appVersion: appVersion, appBuild: appBuild,
-            fileNamePrefix: "logpouch", fileExtension: "jsonl", format: .jsonl,
+            fileNamePrefix: fileNamePrefix, fileExtension: "jsonl", format: .jsonl,
             maxFileSizeBytes: maxFileSizeBytes, maxFiles: maxFiles, maxTotalSizeBytes: maxTotalSizeBytes,
             maxFileAgeSecs: maxFileAgeSecs, compressionEnabled: compressionEnabled,
             mirrorToNativeConsole: mirrorToOSLog, flushIntervalMs: flushIntervalMs, queueSize: queueSize,

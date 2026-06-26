@@ -26,6 +26,7 @@ import java.io.File
  * Android norms; [log] and friends are cheap (they enqueue into the native ring buffer).
  */
 object LogPouch {
+    @Volatile private var configured = false
     @Volatile private var minLevel: LogLevel = LogLevel.INFO
     @Volatile private var appVersion: String = "0"
     @Volatile private var appBuild: String = "0"
@@ -50,6 +51,7 @@ object LogPouch {
         } catch (_: Throwable) { /* keep defaults */ }
         val console: ConsoleSink? = if (config.mirrorToLogcat) LogcatSink() else null
         runCatching { ffiConfigure(config.toFfi(dir, appVersion, appBuild), console) }
+            .onSuccess { configured = true }
             .onFailure { android.util.Log.e("LogPouch", "configure failed", it) }
     }
 
@@ -61,6 +63,9 @@ object LogPouch {
 
     @JvmStatic @JvmOverloads
     fun log(level: LogLevel, tag: String, msg: String, metadata: Map<String, LogValue> = emptyMap(), tr: Throwable? = null) {
+        // Until configure() succeeds the native core is absent (e.g. a host-JVM unit test with
+        // no JNA dispatch library); drop the event rather than crash the caller (FR-THR-3).
+        if (!configured) return
         // Enum declaration order is severity order (TRACE..FAULT), so compareTo gates correctly.
         if (level < minLevel) return
         val err = tr?.let {

@@ -70,6 +70,33 @@ afterEvaluate {
                 groupId = "io.logpouch"
                 artifactId = "logpouch-android"
                 version = "0.1.0"
+
+                pom {
+                    name = "LogPouch for Android"
+                    description = "Production-safe logging and diagnostics SDK for Android and iOS, " +
+                        "with a shared Rust core that stores app-owned rotated log files, redacts " +
+                        "sensitive data by default, mirrors to Logcat/OSLog, and exports a one-call " +
+                        "support bundle."
+                    url = "https://github.com/fantasyRqg/LogPouch"
+                    licenses {
+                        license {
+                            name = "The Apache License, Version 2.0"
+                            url = "https://www.apache.org/licenses/LICENSE-2.0.txt"
+                        }
+                    }
+                    developers {
+                        developer {
+                            id = "breeze"
+                            name = "breeze"
+                            email = "ranqingguo318@gmail.com"
+                        }
+                    }
+                    scm {
+                        connection = "scm:git:git://github.com/fantasyRqg/LogPouch.git"
+                        developerConnection = "scm:git:ssh://git@github.com/fantasyRqg/LogPouch.git"
+                        url = "https://github.com/fantasyRqg/LogPouch"
+                    }
+                }
             }
         }
     }

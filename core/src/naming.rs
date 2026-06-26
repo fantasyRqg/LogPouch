@@ -27,8 +27,10 @@ pub fn is_rotated_log(name: &str, prefix: &str, ext: &str) -> bool {
 }
 
 /// Parse the embedded "YYYY-MM-DDTHH-MM-SS" back into epoch millis (second precision).
-pub fn parse_ts_millis_from_name(name: &str) -> Option<u64> {
-    let after = name.split_once('-')?.1; // drop prefix up to first '-'
+/// Strips the known `{prefix}-` so the parser is robust to prefixes that themselves
+/// contain hyphens (e.g. "my-app").
+pub fn parse_ts_millis_from_name(name: &str, prefix: &str) -> Option<u64> {
+    let after = name.strip_prefix(&format!("{prefix}-"))?; // drop the exact known prefix
     let stamp: String = after.chars().take(19).collect(); // "2026-04-16T00-00-00"
     let (date, time) = stamp.split_once('T')?;
     let mut dp = date.split('-');
@@ -114,7 +116,17 @@ mod tests {
     fn parse_ts_roundtrip() {
         let n = rotated_name("logpouch", 1_776_297_600_000, 1, "jsonl", false);
         // names use second precision; compare on seconds
-        let parsed = parse_ts_millis_from_name(&n).unwrap();
+        let parsed = parse_ts_millis_from_name(&n, "logpouch").unwrap();
         assert_eq!(parsed / 1000, 1_776_297_600_000 / 1000);
+    }
+
+    #[test]
+    fn parse_ts_handles_hyphenated_prefix() {
+        // A prefix containing hyphens must still parse the embedded timestamp.
+        let n = rotated_name("my-app", 1_776_297_600_000, 1, "jsonl", false);
+        let parsed = parse_ts_millis_from_name(&n, "my-app").unwrap();
+        assert_eq!(parsed / 1000, 1_776_297_600_000 / 1000);
+        // ...and the wrong prefix yields None rather than a corrupt value.
+        assert_eq!(parse_ts_millis_from_name(&n, "logpouch"), None);
     }
 }

@@ -218,3 +218,59 @@ fn retention_caps_enforced_end_to_end() {
 
     engine.shutdown().unwrap();
 }
+
+/// A custom (even hyphenated) file-name prefix flows through configure -> rotation
+/// -> retention end-to-end: segments are named with the custom prefix and the caps
+/// still hold (proves the prefix-aware timestamp parser works in the live pipeline).
+#[test]
+fn custom_file_name_prefix_end_to_end() {
+    let mut c = cfg("customprefix");
+    c.file_name_prefix = "my-app".into(); // hyphenated prefix
+    c.max_file_size_bytes = 256;
+    c.max_files = 3;
+    c.compression_enabled = false;
+    c.redaction = RedactionPolicy::none();
+    let dir = c.log_directory.clone();
+    assert!(c.validate().is_ok(), "hyphenated prefix must validate");
+    let engine = Engine::configure(c, None).unwrap();
+
+    for i in 0..40u64 {
+        engine.log(LogEvent::new(
+            1_776_297_600_000 + i * 1000,
+            Level::Info,
+            "Net",
+            &format!("custom prefix event number {i} with padding to force rotation"),
+            "S",
+        ));
+        engine.flush().unwrap();
+    }
+    engine.flush().unwrap();
+
+    let names: Vec<String> = fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .collect();
+
+    // Active file uses the custom prefix.
+    assert!(
+        dir.join("my-app-active.jsonl").exists(),
+        "active file must use the custom prefix; saw {names:?}"
+    );
+    // No default-prefix files were produced.
+    assert!(
+        !names.iter().any(|n| n.starts_with("logpouch-")),
+        "no default-prefix files should exist with a custom prefix"
+    );
+    // Retention still holds with the hyphenated prefix (parser stripped it correctly).
+    let rotated = names
+        .iter()
+        .filter(|n| n.starts_with("my-app-2") && n.ends_with(".jsonl"))
+        .count();
+    assert!(
+        rotated <= 3,
+        "max_files cap must hold for a custom prefix; got {rotated} rotated"
+    );
+
+    engine.shutdown().unwrap();
+}

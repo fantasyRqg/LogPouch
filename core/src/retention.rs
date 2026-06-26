@@ -29,7 +29,7 @@ pub fn enforce_retention(
             continue;
         }
         let size = e.metadata().map(|m| m.len()).unwrap_or(0);
-        let ts = parse_ts_millis_from_name(&name).unwrap_or(0);
+        let ts = parse_ts_millis_from_name(&name, prefix).unwrap_or(0);
         entries.push(Entry {
             is_gz: name.ends_with(".gz"),
             name,

@@ -83,7 +83,7 @@ mavenPublishing {
         signAllPublications()
     }
 
-    coordinates("io.github.fantasyRqg", "logpouch-android", "0.1.0")
+    coordinates("io.github.fantasyrqg", "logpouch-android", "0.1.1")
 
     pom {
         name = "LogPouch for Android"
